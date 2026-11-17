@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.models.order import OrderStatus
-from app.schemas.common import FuneralHomeRef, GiftCollectionRef, UserRef
+from app.schemas.common import DeliveryAddress, FuneralHomeRef, GiftCollectionRef, UserRef
 
 
 class CheckoutRequest(BaseModel):
@@ -45,6 +45,8 @@ class OrderResponse(BaseModel):
     currency: str
     created_at: datetime
     paid_at: Optional[datetime] = None
+    # Snapshot of the collection's delivery address taken at checkout
+    delivery_address: Optional[DeliveryAddress] = None
     products: List[OrderProductResponse] = Field(default_factory=list)
     # Enriched context, populated on list and detail endpoints
     visitor: Optional[UserRef] = None

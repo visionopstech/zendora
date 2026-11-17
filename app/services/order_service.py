@@ -108,7 +108,12 @@ class OrderService:
             stripe_session_id=stripe_session_id,
             status=OrderStatus.PENDING.value,
             total_amount=commission_data["final_amount"],
-            currency="USD"
+            currency="USD",
+            delivery_address=(
+                dict(collection.delivery_address)
+                if collection.delivery_address
+                else None
+            ),
         )
         
         self.db.add(order)

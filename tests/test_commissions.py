@@ -136,7 +136,20 @@ async def test_financial_service_clamps_platform_profit_to_zero_when_commission_
 
 @pytest.mark.asyncio
 async def test_order_service_create_order_creates_commission_snapshot_for_collection_director(monkeypatch):
-    collection = SimpleNamespace(id=uuid4(), director_id=uuid4(), funeral_home_id=uuid4())
+    delivery_address = {
+        "street": "1 Main St",
+        "city": "Austin",
+        "state": "TX",
+        "zip_code": "78701",
+        "country": "USA",
+        "additional_info": None,
+    }
+    collection = SimpleNamespace(
+        id=uuid4(),
+        director_id=uuid4(),
+        funeral_home_id=uuid4(),
+        delivery_address=delivery_address,
+    )
     db = FakeSession(collection=collection)
     financial_service = SimpleNamespace(
         get_funeral_home_profit_percentage=AsyncMock(return_value=Decimal("20.00")),
@@ -174,6 +187,8 @@ async def test_order_service_create_order_creates_commission_snapshot_for_collec
 
     assert order.total_amount == Decimal("20.00")
     assert order.funeral_home_id == collection.funeral_home_id
+    assert order.delivery_address == delivery_address
+    assert order.delivery_address is not collection.delivery_address
     assert any(isinstance(item, Order) for item in db.added)
     saved_product = next(item for item in db.added if isinstance(item, OrderProduct))
     assert saved_product.product_price == Decimal("20.00")
@@ -192,7 +207,9 @@ async def test_order_service_create_order_creates_commission_snapshot_for_collec
 
 @pytest.mark.asyncio
 async def test_order_service_create_order_without_home_uses_zero_director_profit(monkeypatch):
-    collection = SimpleNamespace(id=uuid4(), director_id=None, funeral_home_id=None)
+    collection = SimpleNamespace(
+        id=uuid4(), director_id=None, funeral_home_id=None, delivery_address=None
+    )
     db = FakeSession(collection=collection)
     financial_service = SimpleNamespace(
         get_funeral_home_profit_percentage=AsyncMock(return_value=Decimal("0.00")),
@@ -241,7 +258,9 @@ async def test_order_service_create_order_without_home_uses_zero_director_profit
 
 @pytest.mark.asyncio
 async def test_order_service_create_order_uses_funeral_home_rate_without_director(monkeypatch):
-    collection = SimpleNamespace(id=uuid4(), director_id=None, funeral_home_id=uuid4())
+    collection = SimpleNamespace(
+        id=uuid4(), director_id=None, funeral_home_id=uuid4(), delivery_address=None
+    )
     db = FakeSession(collection=collection)
     financial_service = SimpleNamespace(
         get_funeral_home_profit_percentage=AsyncMock(return_value=Decimal("20.00")),

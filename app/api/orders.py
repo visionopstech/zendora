@@ -84,6 +84,7 @@ def _build_response(order: Order, vendor_id: Optional[UUID] = None) -> OrderResp
         currency=order.currency,
         created_at=order.created_at,
         paid_at=order.paid_at,
+        delivery_address=order.delivery_address or None,
         products=_order_products(order, vendor_id),
         visitor=UserRef.model_validate(order.visitor) if order.visitor else None,
         family_admin=(
