@@ -33,6 +33,21 @@ from app.services.payment_service import reconcile_order_status
 
 router = APIRouter()
 
+# Statuses a vendor may move an order to, and the statuses an order must
+# currently have for a vendor to change it (i.e. it has been paid).
+VENDOR_ALLOWED_STATUSES = {
+    OrderStatus.PROCESSING,
+    OrderStatus.SHIPPING,
+    OrderStatus.COMPLETED,
+    OrderStatus.CANCELED,
+}
+VENDOR_EDITABLE_CURRENT_STATUSES = {
+    OrderStatus.PAID,
+    OrderStatus.PROCESSING,
+    OrderStatus.SHIPPING,
+    OrderStatus.COMPLETED,
+}
+
 
 def _belongs_to_vendor(order_product: OrderProduct, vendor_id: Optional[UUID]) -> bool:
     """True when this line's gift is currently associated with the vendor."""
@@ -411,16 +426,48 @@ async def update_order(
     order_id: UUID,
     order_data: OrderUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_super_admin)
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.VENDOR))
 ):
     """
-    Update order (SUPER_ADMIN only).
-    
-    Can update status, total_amount, and paid_at.
-    When status is set to PAID, paid_at is automatically set if not provided.
+    Update order.
+
+    - SUPER_ADMIN: can update status, total_amount, and paid_at.
+      When status is set to PAID, paid_at is automatically set if not provided.
+    - VENDOR: can only change the fulfillment status (PROCESSING, SHIPPING,
+      COMPLETED, CANCELED) of paid orders that contain their gifts.
     """
     order_service = OrderService(db)
-    
+
+    if current_user.role == UserRole.VENDOR.value:
+        if not current_user.vendor_id:
+            raise PermissionDenied("Vendor user must be linked to a vendor entity")
+        if order_data.total_amount is not None or order_data.paid_at is not None:
+            raise PermissionDenied("Vendors can only update the order status")
+        if order_data.status is None:
+            raise ValidationError("A status is required")
+        if order_data.status not in VENDOR_ALLOWED_STATUSES:
+            allowed = ", ".join(s.value for s in VENDOR_ALLOWED_STATUSES)
+            raise PermissionDenied(f"Vendors can only set the status to: {allowed}")
+
+        existing = await order_service.get_by_id(order_id)
+        if not existing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Order not found",
+            )
+        vendor_products, _amount = await order_service.get_order_vendor_products(
+            existing.id, current_user.vendor_id
+        )
+        if not vendor_products:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Order not found or does not contain your vendor's gifts",
+            )
+        if existing.status not in {s.value for s in VENDOR_EDITABLE_CURRENT_STATUSES}:
+            raise ValidationError(
+                "Only paid orders can be moved through fulfillment statuses"
+            )
+
     try:
         order = await order_service.update(
             order_id=order_id,
@@ -432,7 +479,15 @@ async def update_order(
         await db.commit()
         
         order = await order_service.get_by_id(order.id, load_products=True)
-        return _build_response(order)
+        vendor_id = (
+            current_user.vendor_id
+            if current_user.role == UserRole.VENDOR.value
+            else None
+        )
+        response = _build_response(order, vendor_id)
+        if vendor_id is not None:
+            response = await _attach_vendor_context(order_service, response, vendor_id)
+        return response
     except NotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
