@@ -223,7 +223,7 @@ app.include_router(webhooks.router, prefix="/webhooks", tags=["Webhooks"])
 app.include_router(tasks.router, prefix="/api", tags=["Background Tasks"])
 app.include_router(
     integrations_foveo.router,
-    prefix="/integrations/foveo",
+    prefix="/api/integrations/foveo",
     tags=["Integrations - Foveo"],
 )
 
