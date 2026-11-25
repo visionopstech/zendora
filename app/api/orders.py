@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Optional
 from uuid import UUID
 
@@ -177,7 +177,9 @@ async def list_orders(
     family_admin_id: Optional[UUID] = Query(None, description="Filter by family admin"),
     director_id: Optional[UUID] = Query(None, description="Filter by director (SUPER_ADMIN)"),
     gift_collection_id: Optional[UUID] = Query(None, description="Filter by gift collection"),
-    date_from: Optional[datetime] = Query(None, description="Orders created at or after"),
+    date_from: Optional[datetime | date] = Query(
+        None, description="Orders created at or after (date or datetime)"
+    ),
     date_to: Optional[datetime] = Query(None, description="Orders created at or before"),
     search: Optional[str] = Query(
         None, description="Search Stripe session id, collection title and slug"
@@ -238,7 +240,11 @@ async def list_orders(
         visitor_id=scoped["visitor_id"],
         vendor_id=scoped["vendor_id"],
         status=order_status,
-        date_from=date_from,
+        date_from=(
+            datetime.combine(date_from, time.min)
+            if isinstance(date_from, date) and not isinstance(date_from, datetime)
+            else date_from
+        ),
         date_to=date_to,
         search=search,
         offset=pagination.offset,
