@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.security import PASSWORD_RESET_TOKEN_USE, decode_access_token
 from app.core.exceptions import ConflictError, UnauthorizedError, PermissionDenied
 from app.models.user import User, UserRole
+from app.services.director_scope import is_main_director
 from app.services.user_service import UserService
 
 
@@ -89,6 +90,35 @@ require_family_admin = require_role(UserRole.FAMILY_ADMIN)
 require_director_or_family_admin = require_role(UserRole.DIRECTOR, UserRole.FAMILY_ADMIN)
 require_super_admin_or_director = require_role(UserRole.SUPER_ADMIN, UserRole.DIRECTOR)
 require_vendor = require_role(UserRole.VENDOR)
+
+
+async def require_funeral_home_admin(
+    current_user: User = Depends(require_director),
+) -> User:
+    """Require the main director of an assigned funeral home."""
+
+    if not is_main_director(current_user):
+        raise PermissionDenied(
+            "Only the funeral home admin can manage directors"
+        )
+    return current_user
+
+
+async def require_super_admin_or_funeral_home_admin(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Require a super admin or the main director of a funeral home."""
+
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return current_user
+    if (
+        current_user.role == UserRole.DIRECTOR.value
+        and is_main_director(current_user)
+    ):
+        return current_user
+    raise PermissionDenied(
+        "Only a super admin or funeral home admin can manage directors"
+    )
 
 
 async def require_director_with_funeral_home(

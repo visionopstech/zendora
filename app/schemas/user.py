@@ -151,6 +151,23 @@ class DirectorStatusUpdate(BaseModel):
     is_active: bool
 
 
+class DirectorCreate(UserBase):
+    """Schema for a funeral home admin creating a director."""
+
+    password: str = Field(..., min_length=8)
+    funeral_home_id: Optional[UUID] = None
+
+
+class DirectorManagementUpdate(BaseModel):
+    """Fields a funeral home admin may update on a director."""
+
+    email: Optional[EmailStr] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    is_active: Optional[bool] = None
+    password: Optional[str] = Field(None, min_length=8)
+
+
 class DirectorStatisticsResponse(BaseModel):
     """Director dashboard statistics, scoped by main vs other director."""
 
