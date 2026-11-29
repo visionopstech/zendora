@@ -572,6 +572,30 @@ async def test_inherited_defaults_are_flagged_read_only(monkeypatch):
     assert response.items[0].is_inherited is True
 
 
+def test_regular_director_default_response_redacts_other_director_ids():
+    home_id = uuid4()
+    current_user = make_user(
+        UserRole.DIRECTOR,
+        funeral_home_id=home_id,
+        funeral_home=SimpleNamespace(id=home_id, director_id=uuid4()),
+    )
+    collection = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=uuid4(),
+        funeral_home_id=home_id,
+        created_by=uuid4(),
+    )
+
+    response = default_collections_api._build_response(
+        collection,
+        can_edit=True,
+        current_user=current_user,
+    )
+
+    assert response.owner_user_id is None
+    assert response.created_by is None
+
+
 @pytest.mark.asyncio
 async def test_family_admin_sees_own_defaults_without_edit_rights(monkeypatch):
     db = SimpleNamespace()

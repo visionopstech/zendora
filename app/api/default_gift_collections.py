@@ -16,6 +16,7 @@ from app.schemas.default_gift_collection import (
     DefaultGiftCollectionUpdate,
 )
 from app.services.default_gift_collection_service import DefaultGiftCollectionService
+from app.services.director_scope import is_main_director
 
 router = APIRouter()
 
@@ -81,6 +82,14 @@ def _build_response(
     response.is_inherited = (
         not can_edit and default_collection.owner_level_id != current_user.id
     )
+    if (
+        current_user.role == UserRole.DIRECTOR.value
+        and not is_main_director(current_user)
+    ):
+        if response.owner_user_id != current_user.id:
+            response.owner_user_id = None
+        if response.created_by != current_user.id:
+            response.created_by = None
     return response
 
 
