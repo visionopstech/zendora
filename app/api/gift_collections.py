@@ -50,6 +50,10 @@ def _serialize_products(products) -> Optional[List[dict]]:
     ]
 
 
+def _serialize_preferred_delivery_location(value) -> Optional[str]:
+    return value.value if value is not None else None
+
+
 def _build_response(collection: GiftCollection) -> GiftCollectionResponse:
     response = GiftCollectionResponse.model_validate(collection)
     response.qr_code_url = f"/api/gift-collections/{collection.id}/qr-code"
@@ -225,6 +229,9 @@ async def create_gift_collection(
             else None
         )
         products = _serialize_products(collection_data.products)
+        preferred_delivery_location = _serialize_preferred_delivery_location(
+            collection_data.preferred_delivery_location
+        )
 
         if collection_data.default_collection_id:
             default_collection = await _resolve_default_collection(
@@ -251,6 +258,7 @@ async def create_gift_collection(
                     "primary_color": collection_data.primary_color,
                     "secondary_color": collection_data.secondary_color,
                     "delivery_address": delivery_address,
+                    "preferred_delivery_location": preferred_delivery_location,
                     "products": products,
                 },
                 override_fields=set(collection_data.model_fields_set),
@@ -269,6 +277,7 @@ async def create_gift_collection(
                 primary_color=collection_data.primary_color,
                 secondary_color=collection_data.secondary_color,
                 delivery_address=delivery_address,
+                preferred_delivery_location=preferred_delivery_location,
             )
         else:
             collection = await collection_service.create(
@@ -283,6 +292,7 @@ async def create_gift_collection(
                 primary_color=collection_data.primary_color,
                 secondary_color=collection_data.secondary_color,
                 delivery_address=delivery_address,
+                preferred_delivery_location=preferred_delivery_location,
             )
 
         await db.commit()
@@ -421,6 +431,12 @@ async def update_gift_collection(
             primary_color=collection_data.primary_color,
             secondary_color=collection_data.secondary_color,
             delivery_address=delivery_address,
+            preferred_delivery_location=_serialize_preferred_delivery_location(
+                collection_data.preferred_delivery_location
+            ),
+            preferred_delivery_location_set=(
+                "preferred_delivery_location" in collection_data.model_fields_set
+            ),
             public_slug=collection_data.public_slug,
         )
         await db.commit()

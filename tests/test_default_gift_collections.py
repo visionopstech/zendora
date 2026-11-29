@@ -18,13 +18,17 @@ os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 from app.api import default_gift_collections as default_collections_api
 from app.api import gift_collections as gift_collections_api
 from app.models.default_gift_collection import DefaultCollectionScope
-from app.models.gift_collection import GiftCollectionStatus
+from app.models.gift_collection import GiftCollectionStatus, PreferredDeliveryLocation
 from app.models.user import UserRole
 from app.schemas.default_gift_collection import (
     DefaultGiftCollectionCreate,
     DefaultGiftCollectionUpdate,
 )
-from app.schemas.gift_collection import GiftCollectionCreate, GiftCollectionCreateByFamilyAdmin
+from app.schemas.gift_collection import (
+    GiftCollectionCreate,
+    GiftCollectionCreateByFamilyAdmin,
+    GiftCollectionUpdate,
+)
 from app.services.default_gift_collection_service import DefaultGiftCollectionService
 from app.services.gift_collection_service import GiftCollectionService
 
@@ -67,6 +71,7 @@ def make_collection(**kwargs):
         primary_color=kwargs.get("primary_color"),
         secondary_color=kwargs.get("secondary_color"),
         delivery_address=kwargs.get("delivery_address"),
+        preferred_delivery_location=kwargs.get("preferred_delivery_location"),
         created_at=kwargs.get("created_at", datetime.utcnow()),
         published_at=kwargs.get("published_at"),
         products=kwargs.get("products", []),
@@ -867,6 +872,54 @@ async def test_super_admin_can_create_deactivate_and_delete_default(monkeypatch)
     service.delete.assert_awaited_once_with(created.id)
     assert created_response.created_by == current_user.id
     assert db.commit.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_family_can_update_and_reload_preferred_delivery_location(monkeypatch):
+    db = SimpleNamespace(commit=AsyncMock())
+    current_user = make_user(UserRole.FAMILY_ADMIN)
+    collection = make_collection(
+        family_admin_id=current_user.id,
+        preferred_delivery_location=PreferredDeliveryLocation.SELF.value,
+    )
+    service = SimpleNamespace(
+        get_by_id=AsyncMock(return_value=collection),
+        update=AsyncMock(return_value=collection),
+    )
+    monkeypatch.setattr(
+        gift_collections_api, "GiftCollectionService", lambda _: service
+    )
+
+    response = await gift_collections_api.update_gift_collection(
+        gift_collection_id=collection.id,
+        collection_data=GiftCollectionUpdate(
+            preferred_delivery_location=PreferredDeliveryLocation.SELF
+        ),
+        db=db,
+        current_user=current_user,
+    )
+
+    assert service.update.await_args.kwargs["preferred_delivery_location"] == "self"
+    assert service.update.await_args.kwargs["preferred_delivery_location_set"] is True
+    assert response.preferred_delivery_location == PreferredDeliveryLocation.SELF
+
+
+@pytest.mark.asyncio
+async def test_gift_collection_service_can_clear_preferred_delivery_location():
+    collection = make_collection(
+        preferred_delivery_location=PreferredDeliveryLocation.FUNERAL_HOME.value
+    )
+    db = SimpleNamespace(flush=AsyncMock(), refresh=AsyncMock())
+    service = GiftCollectionService(db)
+    service.get_by_id = AsyncMock(return_value=collection)
+
+    await service.update(
+        gift_collection_id=collection.id,
+        preferred_delivery_location=None,
+        preferred_delivery_location_set=True,
+    )
+
+    assert collection.preferred_delivery_location is None
 
 
 @pytest.mark.asyncio

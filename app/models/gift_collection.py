@@ -1,7 +1,16 @@
 import enum
 import uuid
 from datetime import datetime
-from sqlalchemy import String, DateTime, ForeignKey, Text, JSON, Index, Integer
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from typing import Optional, List
 
@@ -14,10 +23,26 @@ class GiftCollectionStatus(str, enum.Enum):
     PUBLISHED = "PUBLISHED"
 
 
+class PreferredDeliveryLocation(str, enum.Enum):
+    """Whose current address should receive gifts from a collection."""
+
+    SELF = "self"
+    FUNERAL_HOME = "funeral_home"
+
+
 class GiftCollection(Base):
     """A gift collection owned by a family, hosted by a funeral home."""
     
     __tablename__ = "gift_collections"
+    __table_args__ = (
+        CheckConstraint(
+            (
+                "preferred_delivery_location IS NULL OR "
+                "preferred_delivery_location IN ('self', 'funeral_home')"
+            ),
+            name="ck_gift_collections_preferred_delivery_location",
+        ),
+    )
     
     # Primary key
     id: Mapped[uuid.UUID] = mapped_column(
@@ -82,6 +107,10 @@ class GiftCollection(Base):
     primary_color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)  # Hex color
     secondary_color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)  # Hex color
     delivery_address: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    preferred_delivery_location: Mapped[Optional[str]] = mapped_column(
+        String(50),
+        nullable=True,
+    )
     
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(

@@ -5,7 +5,7 @@ from typing import Optional, List
 from datetime import datetime
 from sqlalchemy.inspection import inspect as sa_inspect
 
-from app.models.gift_collection import GiftCollectionStatus
+from app.models.gift_collection import GiftCollectionStatus, PreferredDeliveryLocation
 from app.schemas.common import DeliveryAddress, FuneralHomeRef, UserRef
 from app.schemas.product import ProductImageResponse
 from app.schemas.settings import (
@@ -32,6 +32,7 @@ class GiftCollectionBase(BaseModel):
     primary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
     secondary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
     delivery_address: Optional[DeliveryAddress] = None
+    preferred_delivery_location: Optional[PreferredDeliveryLocation] = None
 
 
 class GiftCollectionProductInput(BaseModel):
@@ -121,6 +122,7 @@ class GiftCollectionUpdate(BaseModel):
     primary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
     secondary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
     delivery_address: Optional[DeliveryAddress] = None
+    preferred_delivery_location: Optional[PreferredDeliveryLocation] = None
     public_slug: Optional[str] = Field(
         None,
         min_length=3,

@@ -8,7 +8,9 @@ from datetime import datetime
 
 from app.models.order import Order, OrderProduct, OrderStatus
 from app.models.product import Product, ProductVendor
-from app.models.gift_collection import GiftCollection
+from app.models.gift_collection import GiftCollection, PreferredDeliveryLocation
+from app.models.funeral_home import FuneralHome
+from app.models.user import User
 from app.models.vendor import Vendor
 from app.core.exceptions import NotFoundException
 from app.services.financial_service import FinancialService
@@ -90,6 +92,8 @@ class OrderService:
         if not collection:
             raise NotFoundException("Gift collection not found")
 
+        delivery_address = await self._resolve_delivery_address(collection)
+
         financial_service = FinancialService(self.db)
         director_profit_percentage = await financial_service.get_funeral_home_profit_percentage(
             collection.funeral_home_id
@@ -109,11 +113,7 @@ class OrderService:
             status=OrderStatus.PENDING.value,
             total_amount=commission_data["final_amount"],
             currency="USD",
-            delivery_address=(
-                dict(collection.delivery_address)
-                if collection.delivery_address
-                else None
-            ),
+            delivery_address=delivery_address,
         )
         
         self.db.add(order)
@@ -144,6 +144,31 @@ class OrderService:
         await self.db.refresh(order)
         
         return order
+
+    async def _resolve_delivery_address(
+        self,
+        collection: GiftCollection,
+    ) -> Optional[dict]:
+        """Resolve the current address selected by the collection owner."""
+
+        preference = getattr(collection, "preferred_delivery_location", None)
+        if isinstance(preference, PreferredDeliveryLocation):
+            preference = preference.value
+
+        if preference == PreferredDeliveryLocation.SELF.value:
+            family = await self.db.get(User, collection.family_admin_id)
+            address = family.address if family else None
+        elif preference == PreferredDeliveryLocation.FUNERAL_HOME.value:
+            funeral_home = (
+                await self.db.get(FuneralHome, collection.funeral_home_id)
+                if collection.funeral_home_id
+                else None
+            )
+            address = funeral_home.address if funeral_home else None
+        else:
+            address = collection.delivery_address
+
+        return dict(address) if address else None
     
     async def mark_as_paid(
         self,

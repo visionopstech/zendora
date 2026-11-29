@@ -16,8 +16,10 @@ os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 
 from app.models.finance import OrderCommission, Wallet, WalletType
-from app.models.gift_collection import GiftCollection
+from app.models.funeral_home import FuneralHome
+from app.models.gift_collection import GiftCollection, PreferredDeliveryLocation
 from app.models.order import Order, OrderProduct
+from app.models.user import User
 from app.schemas.gift_collection import GiftInCollection
 from app.schemas.product import ProductCreate
 from app.services.financial_service import FinancialService
@@ -26,13 +28,23 @@ import app.services.order_service as order_service_module
 
 
 class FakeSession:
-    def __init__(self, collection=None):
+    def __init__(self, collection=None, family=None, funeral_home=None):
         self.collection = collection
+        self.family = family
+        self.funeral_home = funeral_home
         self.added = []
 
     async def get(self, model, object_id):
         if model is GiftCollection and self.collection and self.collection.id == object_id:
             return self.collection
+        if model is User and self.family and self.family.id == object_id:
+            return self.family
+        if (
+            model is FuneralHome
+            and self.funeral_home
+            and self.funeral_home.id == object_id
+        ):
+            return self.funeral_home
         return None
 
     def add(self, obj):
@@ -91,6 +103,46 @@ def test_gift_in_collection_includes_product_details():
     )
     assert gift.details == ["Foldable", "Includes rain cover"]
     assert gift.quantity == 2
+
+
+@pytest.mark.asyncio
+async def test_order_delivery_address_resolves_to_family_profile():
+    family = SimpleNamespace(
+        id=uuid4(),
+        address={"street": "1 Family Way", "city": "Austin"},
+    )
+    collection = SimpleNamespace(
+        family_admin_id=family.id,
+        funeral_home_id=uuid4(),
+        preferred_delivery_location=PreferredDeliveryLocation.SELF.value,
+        delivery_address={"street": "Legacy address"},
+    )
+    service = OrderService(FakeSession(family=family))
+
+    resolved = await service._resolve_delivery_address(collection)
+
+    assert resolved == family.address
+    assert resolved is not family.address
+
+
+@pytest.mark.asyncio
+async def test_order_delivery_address_resolves_to_funeral_home():
+    funeral_home = SimpleNamespace(
+        id=uuid4(),
+        address={"street": "10 Chapel Road", "city": "Austin"},
+    )
+    collection = SimpleNamespace(
+        family_admin_id=uuid4(),
+        funeral_home_id=funeral_home.id,
+        preferred_delivery_location=PreferredDeliveryLocation.FUNERAL_HOME.value,
+        delivery_address={"street": "Legacy address"},
+    )
+    service = OrderService(FakeSession(funeral_home=funeral_home))
+
+    resolved = await service._resolve_delivery_address(collection)
+
+    assert resolved == funeral_home.address
+    assert resolved is not funeral_home.address
 
 
 @pytest.mark.asyncio

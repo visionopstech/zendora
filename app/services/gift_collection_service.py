@@ -266,7 +266,8 @@ class GiftCollectionService:
         header_image_url: Optional[str] = None,
         primary_color: Optional[str] = None,
         secondary_color: Optional[str] = None,
-        delivery_address: Optional[dict] = None
+        delivery_address: Optional[dict] = None,
+        preferred_delivery_location: Optional[str] = None,
     ) -> GiftCollection:
         """Create a new gift collection with a user-chosen public slug."""
         if director_id:
@@ -287,7 +288,8 @@ class GiftCollectionService:
             header_image_url=header_image_url,
             primary_color=primary_color,
             secondary_color=secondary_color,
-            delivery_address=delivery_address
+            delivery_address=delivery_address,
+            preferred_delivery_location=preferred_delivery_location,
         )
         
         self.db.add(collection)
@@ -317,6 +319,12 @@ class GiftCollectionService:
             "primary_color": self._pick_value("primary_color", default_collection_data, overrides, override_fields),
             "secondary_color": self._pick_value("secondary_color", default_collection_data, overrides, override_fields),
             "delivery_address": self._pick_value("delivery_address", default_collection_data, overrides, override_fields),
+            "preferred_delivery_location": self._pick_value(
+                "preferred_delivery_location",
+                default_collection_data,
+                overrides,
+                override_fields,
+            ),
             "products": self._pick_value("products", default_collection_data, overrides, override_fields) or [],
         }
 
@@ -339,7 +347,9 @@ class GiftCollectionService:
         primary_color: Optional[str] = None,
         secondary_color: Optional[str] = None,
         delivery_address: Optional[dict] = None,
-        public_slug: Optional[str] = None
+        public_slug: Optional[str] = None,
+        preferred_delivery_location: Optional[str] = None,
+        preferred_delivery_location_set: bool = False,
     ) -> GiftCollection:
         """Update a gift collection."""
         collection = await self.get_by_id(gift_collection_id)
@@ -364,6 +374,8 @@ class GiftCollectionService:
             collection.secondary_color = secondary_color
         if delivery_address is not None:
             collection.delivery_address = delivery_address
+        if preferred_delivery_location_set:
+            collection.preferred_delivery_location = preferred_delivery_location
         
         await self.db.flush()
         await self.db.refresh(collection)
@@ -484,7 +496,8 @@ class GiftCollectionService:
         header_image_url: Optional[str] = None,
         primary_color: Optional[str] = None,
         secondary_color: Optional[str] = None,
-        delivery_address: Optional[dict] = None
+        delivery_address: Optional[dict] = None,
+        preferred_delivery_location: Optional[str] = None,
     ) -> GiftCollection:
         """Create a new collection and add gifts in one operation."""
         collection = await self.create(
@@ -499,7 +512,8 @@ class GiftCollectionService:
             header_image_url=header_image_url,
             primary_color=primary_color,
             secondary_color=secondary_color,
-            delivery_address=delivery_address
+            delivery_address=delivery_address,
+            preferred_delivery_location=preferred_delivery_location,
         )
         
         if products:
@@ -575,6 +589,9 @@ class GiftCollectionService:
                 primary_color=payload.get("primary_color"),
                 secondary_color=payload.get("secondary_color"),
                 delivery_address=payload.get("delivery_address"),
+                preferred_delivery_location=payload.get(
+                    "preferred_delivery_location"
+                ),
             )
 
         return await self.create(
@@ -590,6 +607,7 @@ class GiftCollectionService:
             primary_color=payload.get("primary_color"),
             secondary_color=payload.get("secondary_color"),
             delivery_address=payload.get("delivery_address"),
+            preferred_delivery_location=payload.get("preferred_delivery_location"),
         )
 
     @staticmethod
