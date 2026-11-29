@@ -157,5 +157,5 @@ class DirectorStatisticsResponse(BaseModel):
     total_gift_collections: int
     total_families_enrolled: int
     orders_count: int
-    sales: Decimal
-    total_commissions: Decimal
+    sales: Optional[Decimal] = None
+    total_commissions: Optional[Decimal] = None

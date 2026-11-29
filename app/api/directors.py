@@ -15,7 +15,11 @@ from app.services.user_management_service import UserManagementService
 router = APIRouter()
 
 
-@router.get("/director/statistics", response_model=DirectorStatisticsResponse)
+@router.get(
+    "/director/statistics",
+    response_model=DirectorStatisticsResponse,
+    response_model_exclude_none=True,
+)
 async def get_director_statistics(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_director),
@@ -23,8 +27,8 @@ async def get_director_statistics(
     """
     Director dashboard statistics.
 
-    Main directors see funeral-home totals. Other directors see only their
-    own families, collections, orders, sales and commissions.
+    Main directors see funeral-home totals, sales, and commissions. Other
+    directors see only their own family, collection, and order counts.
     """
     service = DirectorStatisticsService(db)
     return DirectorStatisticsResponse.model_validate(

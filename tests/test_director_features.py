@@ -30,6 +30,10 @@ from app.services.director_scope import (
     director_data_scope,
     is_main_director,
 )
+from app.services.director_statistics_service import (
+    FINANCIAL_ORDER_STATUSES,
+    DirectorStatisticsService,
+)
 from app.services.director_status_service import DirectorStatusService
 from app.services.gift_collection_service import (
     MAX_COLLECTIONS_PER_DIRECTOR,
@@ -784,6 +788,67 @@ async def test_director_status_other_director_forbidden():
 
 
 @pytest.mark.asyncio
+async def test_main_director_statistics_include_home_financials_for_active_order_statuses():
+    home_id = uuid4()
+    director = make_user(UserRole.DIRECTOR, funeral_home_id=home_id, is_main=True)
+    db = SimpleNamespace(
+        execute=AsyncMock(
+            side_effect=[
+                SimpleNamespace(scalar=lambda: 4),
+                SimpleNamespace(scalar=lambda: 2),
+                SimpleNamespace(scalar=lambda: 7),
+                SimpleNamespace(scalar=lambda: Decimal("120.50")),
+                SimpleNamespace(scalar=lambda: Decimal("18.00")),
+            ]
+        )
+    )
+
+    statistics = await DirectorStatisticsService(db).get_statistics(director)
+
+    assert statistics == {
+        "total_gift_collections": 4,
+        "total_families_enrolled": 2,
+        "orders_count": 7,
+        "sales": Decimal("120.50"),
+        "total_commissions": Decimal("18.00"),
+    }
+    assert db.execute.await_count == 5
+
+    for call in db.execute.await_args_list[3:]:
+        params = call.args[0].compile().params
+        assert home_id in params.values()
+        assert list(FINANCIAL_ORDER_STATUSES) in params.values()
+
+
+@pytest.mark.asyncio
+async def test_standard_director_statistics_only_include_own_counts():
+    home_id = uuid4()
+    director = make_user(
+        UserRole.DIRECTOR,
+        funeral_home_id=home_id,
+        funeral_home=make_home(id=home_id, director_id=uuid4()),
+    )
+    db = SimpleNamespace(
+        execute=AsyncMock(
+            side_effect=[
+                SimpleNamespace(scalar=lambda: 3),
+                SimpleNamespace(scalar=lambda: 1),
+                SimpleNamespace(scalar=lambda: 5),
+            ]
+        )
+    )
+
+    statistics = await DirectorStatisticsService(db).get_statistics(director)
+
+    assert statistics == {
+        "total_gift_collections": 3,
+        "total_families_enrolled": 1,
+        "orders_count": 5,
+    }
+    assert db.execute.await_count == 3
+
+
+@pytest.mark.asyncio
 async def test_director_statistics_endpoint(monkeypatch):
     db = SimpleNamespace()
     home_id = uuid4()
@@ -805,6 +870,38 @@ async def test_director_statistics_endpoint(monkeypatch):
     assert response.total_gift_collections == 4
     assert response.sales == Decimal("120.50")
     assert response.total_commissions == Decimal("18.00")
+
+
+@pytest.mark.asyncio
+async def test_director_statistics_endpoint_omits_financials_for_standard_director(
+    monkeypatch,
+):
+    db = SimpleNamespace()
+    home_id = uuid4()
+    current_user = make_user(
+        UserRole.DIRECTOR,
+        funeral_home_id=home_id,
+        funeral_home=make_home(id=home_id, director_id=uuid4()),
+    )
+    stats = {
+        "total_gift_collections": 3,
+        "total_families_enrolled": 1,
+        "orders_count": 5,
+    }
+    service = SimpleNamespace(get_statistics=AsyncMock(return_value=stats))
+    monkeypatch.setattr(directors_api, "DirectorStatisticsService", lambda _: service)
+
+    response = await directors_api.get_director_statistics(
+        db=db, current_user=current_user
+    )
+
+    assert response.model_dump(exclude_none=True) == stats
+    route = next(
+        route
+        for route in directors_api.router.routes
+        if route.path == "/director/statistics"
+    )
+    assert route.response_model_exclude_none is True
 
 
 @pytest.mark.asyncio

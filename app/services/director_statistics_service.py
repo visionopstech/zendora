@@ -10,6 +10,14 @@ from app.models.user import User, UserRole
 from app.services.director_scope import director_data_scope
 
 
+FINANCIAL_ORDER_STATUSES = (
+    OrderStatus.PAID.value,
+    OrderStatus.PROCESSING.value,
+    OrderStatus.SHIPPING.value,
+    OrderStatus.COMPLETED.value,
+)
+
+
 class DirectorStatisticsService:
     """Aggregates dashboard statistics for a director."""
 
@@ -40,9 +48,23 @@ class DirectorStatisticsService:
         total_families_enrolled = await self._count(User, family_filters)
         orders_count = await self._count(Order, order_filters)
 
-        paid_filters = [*order_filters, Order.status == OrderStatus.PAID.value]
+        statistics = {
+            "total_gift_collections": total_gift_collections,
+            "total_families_enrolled": total_families_enrolled,
+            "orders_count": orders_count,
+        }
+
+        if not scope.is_main or not scope.funeral_home_id:
+            return statistics
+
+        financial_order_filters = [
+            Order.funeral_home_id == scope.funeral_home_id,
+            Order.status.in_(FINANCIAL_ORDER_STATUSES),
+        ]
         sales_result = await self.db.execute(
-            select(func.coalesce(func.sum(Order.total_amount), 0)).where(*paid_filters)
+            select(func.coalesce(func.sum(Order.total_amount), 0)).where(
+                *financial_order_filters
+            )
         )
         sales = Decimal(str(sales_result.scalar() or 0))
 
@@ -50,15 +72,13 @@ class DirectorStatisticsService:
             select(func.coalesce(func.sum(OrderCommission.director_profit_amount), 0))
             .select_from(OrderCommission)
             .join(Order, Order.id == OrderCommission.order_id)
-            .where(*paid_filters)
+            .where(*financial_order_filters)
         )
         commission_result = await self.db.execute(commission_query)
         total_commissions = Decimal(str(commission_result.scalar() or 0))
 
         return {
-            "total_gift_collections": total_gift_collections,
-            "total_families_enrolled": total_families_enrolled,
-            "orders_count": orders_count,
+            **statistics,
             "sales": sales.quantize(Decimal("0.01")),
             "total_commissions": total_commissions.quantize(Decimal("0.01")),
         }
