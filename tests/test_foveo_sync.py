@@ -622,6 +622,28 @@ async def test_user_updated_updates_linked_password():
 
 
 @pytest.mark.asyncio
+async def test_user_sync_preserves_password_reset_in_zendora():
+    service = _service()
+    await service.sync(_payload())
+    main = next(u for u in service.db.users if u.foveo_user_id == 10)
+    main.password_hash = hash_password("locally-reset-password")
+
+    incoming_hash = django_pbkdf2_sha256.hash("later-foveo-password")
+    await service.sync(
+        _payload(
+            event_id=uuid4(),
+            event=FoveoEventType.USER_UPDATED,
+            foveo_stream_id=None,
+            funeral_home=None,
+            main_director=_director_block(password_hash=incoming_hash),
+        )
+    )
+
+    assert verify_password("locally-reset-password", main.password_hash)
+    assert not verify_password("later-foveo-password", main.password_hash)
+
+
+@pytest.mark.asyncio
 async def test_unusable_django_password_stored_as_null():
     service = _service()
     await service.sync(_payload(main_director=_director_block(password_hash="!")))
@@ -667,7 +689,7 @@ async def test_endpoint_replays_and_commits(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_password_change_blocked_for_linked_user():
+async def test_password_change_allowed_for_linked_user():
     user = SimpleNamespace(
         id=uuid4(),
         email="director@acme.com",
@@ -676,9 +698,8 @@ async def test_password_change_blocked_for_linked_user():
     )
     service = UserService(AsyncMock())
     service.get_by_id = AsyncMock(return_value=user)
-    with pytest.raises(PermissionDenied, match=FOVEO_PASSWORD_MANAGED_MESSAGE):
-        await service.update_password(user.id, "new-password")
-    assert user.password_hash == DJANGO_HASH
+    await service.update_password(user.id, "new-password")
+    assert verify_password("new-password", user.password_hash)
 
 
 @pytest.mark.asyncio
@@ -709,7 +730,7 @@ async def test_admin_password_update_blocked_for_linked_user():
 
 
 @pytest.mark.asyncio
-async def test_reset_password_blocked_for_linked_user():
+async def test_reset_password_allowed_for_linked_user():
     user = SimpleNamespace(
         id=uuid4(),
         email="director@acme.com",
@@ -719,13 +740,19 @@ async def test_reset_password_blocked_for_linked_user():
     )
     service = AuthService(AsyncMock())
     service.user_service.get_by_id = AsyncMock(return_value=user)
+
+    async def update_password(_user_id, new_password):
+        user.password_hash = hash_password(new_password)
+        return user
+
+    service.user_service.update_password = AsyncMock(side_effect=update_password)
     token = service.generate_password_reset_token(user)
-    with pytest.raises(PermissionDenied, match=FOVEO_PASSWORD_MANAGED_MESSAGE):
-        await service.reset_password(token, "new-password")
+    updated = await service.reset_password(token, "new-password")
+    assert verify_password("new-password", updated.password_hash)
 
 
 @pytest.mark.asyncio
-async def test_forgot_password_skips_foveo_linked_user(monkeypatch):
+async def test_forgot_password_emails_foveo_linked_user(monkeypatch):
     from fastapi import BackgroundTasks
 
     from app.api import auth as auth_api
@@ -737,20 +764,22 @@ async def test_forgot_password_skips_foveo_linked_user(monkeypatch):
         is_active=True,
         foveo_user_id=10,
         display_name="Pat Lee",
+        password_hash=DJANGO_HASH,
     )
 
     async def get_by_email(self, _email):
         return user
 
     monkeypatch.setattr(auth_api.UserService, "get_by_email", get_by_email)
+    monkeypatch.setattr(auth_api.settings, "environment", "development")
     tasks = BackgroundTasks()
     result = await auth_api.forgot_password(
         ForgotPasswordRequest(email=user.email),
         background_tasks=tasks,
         db=AsyncMock(),
     )
-    assert result.debug_token is None
-    assert tasks.tasks == []
+    assert result.debug_token is not None
+    assert len(tasks.tasks) == 1
 
 
 # ---------------------------------------------------------------------------

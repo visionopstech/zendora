@@ -95,6 +95,41 @@ async def test_reset_password_updates_hash_and_invalidates_token():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "role",
+    ["SUPER_ADMIN", "DIRECTOR", "FAMILY_ADMIN", "VISITOR", "VENDOR"],
+)
+async def test_every_active_role_can_reset_and_login_with_new_password(role):
+    user = make_user(role=role)
+    service = AuthService(AsyncMock())
+    service.user_service.get_by_id = AsyncMock(return_value=user)
+
+    async def update_password(_user_id, new_password):
+        user.password_hash = hash_password(new_password)
+        return user
+
+    async def authenticate(email, password):
+        if email == user.email and verify_password(password, user.password_hash):
+            return user
+        return None
+
+    service.user_service.update_password = AsyncMock(side_effect=update_password)
+    service.user_service.authenticate = AsyncMock(side_effect=authenticate)
+
+    token = service.generate_password_reset_token(user)
+    await service.reset_password(token, "new-password")
+
+    with pytest.raises(UnauthorizedError):
+        await service.login_with_password(user.email, "old-password")
+
+    logged_in_user, access_token = await service.login_with_password(
+        user.email, "new-password"
+    )
+    assert logged_in_user is user
+    assert decode_access_token(access_token)["role"] == role
+
+
+@pytest.mark.asyncio
 async def test_reset_password_rejects_unknown_or_inactive_user():
     service = AuthService(AsyncMock())
     missing = make_user()

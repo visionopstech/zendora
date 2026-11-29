@@ -22,6 +22,12 @@ def normalize_password_hash(value: Optional[str]) -> Optional[str]:
     return stripped
 
 
+def is_local_password_hash(value: Optional[str]) -> bool:
+    """True when a linked user has chosen a Zendora bcrypt password."""
+
+    return bool(value and value.startswith(("$2a$", "$2b$", "$2y$")))
+
+
 def is_placeholder_email(email: Optional[str], domains: Sequence[str]) -> bool:
     """
     True for Foveo-generated family placeholders that must not be synced.

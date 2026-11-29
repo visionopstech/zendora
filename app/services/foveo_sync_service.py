@@ -26,7 +26,11 @@ from app.schemas.foveo_sync import (
 )
 from app.services.default_gift_collection_service import DefaultGiftCollectionService
 from app.services.gift_collection_service import GiftCollectionService
-from app.utils.foveo import is_placeholder_email, normalize_password_hash
+from app.utils.foveo import (
+    is_local_password_hash,
+    is_placeholder_email,
+    normalize_password_hash,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -628,11 +632,11 @@ class FoveoSyncService:
                     detail="New email belongs to a different Zendora user; nothing was changed",
                 )
 
-        new_hash = (
-            normalize_password_hash(block.password_hash)
-            if block.password_hash is not None
-            else user.password_hash
-        )
+        new_hash = user.password_hash
+        if block.password_hash is not None and not is_local_password_hash(
+            user.password_hash
+        ):
+            new_hash = normalize_password_hash(block.password_hash)
         new_email_value = new_email or user.email
         funeral_home_id = funeral_home.id if funeral_home is not None else user.funeral_home_id
 
