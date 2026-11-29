@@ -5,7 +5,11 @@ from typing import Optional
 
 from app.core.database import get_db
 from app.models.user import User, UserRole
-from app.dependencies.auth import get_current_user, require_super_admin, require_super_admin_or_director
+from app.dependencies.auth import (
+    get_current_user,
+    require_super_admin,
+    require_super_admin_or_funeral_home_admin,
+)
 from app.services.director_scope import director_can_read_family, is_main_director
 from app.schemas.common import PaginatedResponse, PaginationParams
 from app.schemas.user import (
@@ -113,6 +117,13 @@ async def list_users(
         )
     
     if current_user.role == UserRole.DIRECTOR.value:
+        if role == UserRole.DIRECTOR:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Use the funeral home admin Directors API to list directors"
+                ),
+            )
         if is_main_director(current_user) and current_user.funeral_home_id:
             users = await user_service.get_funeral_home_family_admins(
                 current_user.funeral_home_id
@@ -299,7 +310,7 @@ async def update_user(
 async def delete_user(
     user_id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_super_admin_or_director)
+    current_user: User = Depends(require_super_admin_or_funeral_home_admin)
 ):
     """
     Delete a user.

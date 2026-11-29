@@ -10,7 +10,7 @@ from app.dependencies.auth import (
     get_current_user,
     require_director,
     require_super_admin,
-    require_super_admin_or_director,
+    require_super_admin_or_funeral_home_admin,
 )
 from app.models.funeral_home import FuneralHome
 from app.models.user import User, UserRole
@@ -23,6 +23,7 @@ from app.schemas.funeral_home import (
     SetMainDirectorRequest,
 )
 from app.services.funeral_home_service import FuneralHomeService
+from app.services.director_scope import is_main_director
 
 router = APIRouter()
 
@@ -34,11 +35,27 @@ async def _build_response(
 ) -> FuneralHomeResponse:
     """Serialize a funeral home together with its director and family count."""
     response = FuneralHomeResponse.model_validate(funeral_home)
-    response.director = (
-        UserRef.model_validate(funeral_home.director) if funeral_home.director else None
+    can_manage_directors = (
+        current_user.role == UserRole.SUPER_ADMIN.value
+        or (
+            current_user.role == UserRole.DIRECTOR.value
+            and is_main_director(current_user)
+        )
     )
-    directors = await service.list_directors(funeral_home.id)
-    response.directors = [UserRef.model_validate(director) for director in directors]
+    if can_manage_directors:
+        response.director = (
+            UserRef.model_validate(funeral_home.director)
+            if funeral_home.director
+            else None
+        )
+        directors = await service.list_directors(funeral_home.id)
+        response.directors = [
+            UserRef.model_validate(director) for director in directors
+        ]
+    else:
+        response.director_id = None
+        response.director = None
+        response.directors = []
     response.family_count = await service.count_families(funeral_home.id)
     if current_user.role != UserRole.SUPER_ADMIN.value:
         response.profit_percentage = None
@@ -273,7 +290,7 @@ async def add_director(
     funeral_home_id: UUID,
     request: AssignDirectorRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_super_admin),
+    current_user: User = Depends(require_super_admin_or_funeral_home_admin),
 ):
     """
     Add a director to a funeral home (SUPER_ADMIN only).
@@ -283,6 +300,20 @@ async def add_director(
     the current main director.
     """
     service = FuneralHomeService(db)
+
+    if (
+        current_user.role == UserRole.DIRECTOR.value
+        and funeral_home_id != current_user.funeral_home_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only add directors to your funeral home",
+        )
+    if current_user.role != UserRole.SUPER_ADMIN.value and request.is_main:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only super admins can designate the main director",
+        )
 
     try:
         funeral_home = await service.add_director(
@@ -327,7 +358,7 @@ async def remove_director(
     funeral_home_id: UUID,
     user_id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_super_admin_or_director),
+    current_user: User = Depends(require_super_admin_or_funeral_home_admin),
 ):
     """
     Remove a non-main director from a funeral home.
