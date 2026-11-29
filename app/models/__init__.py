@@ -14,7 +14,7 @@ from app.models.default_gift_collection import (
     DefaultGiftCollection,
     DefaultGiftCollectionProduct,
 )
-from app.models.order import Order, OrderProduct, OrderStatus
+from app.models.order import Order, OrderProduct, OrderStatus, OrderStatusHistory
 from app.models.finance import (
     Wallet,
     WalletType,
@@ -45,6 +45,7 @@ __all__ = [
     "Order",
     "OrderProduct",
     "OrderStatus",
+    "OrderStatusHistory",
     "Wallet",
     "WalletType",
     "WalletTransaction",

@@ -4,9 +4,9 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 from typing import Optional, List
 from decimal import Decimal
-from datetime import datetime
+from datetime import datetime, timezone
 
-from app.models.order import Order, OrderProduct, OrderStatus
+from app.models.order import Order, OrderProduct, OrderStatus, OrderStatusHistory
 from app.models.product import Product, ProductVendor
 from app.models.gift_collection import GiftCollection, PreferredDeliveryLocation
 from app.models.funeral_home import FuneralHome
@@ -27,6 +27,7 @@ class OrderService:
             selectinload(Order.visitor),
             selectinload(Order.family_admin),
             selectinload(Order.funeral_home),
+            selectinload(Order.status_history),
             selectinload(Order.gift_collection).selectinload(GiftCollection.director),
             selectinload(Order.gift_collection).selectinload(GiftCollection.funeral_home),
         ]
@@ -118,6 +119,14 @@ class OrderService:
         
         self.db.add(order)
         await self.db.flush()
+
+        self.db.add(
+            OrderStatusHistory(
+                order_id=order.id,
+                status=OrderStatus.PENDING.value,
+                changed_at=order.created_at or datetime.now(timezone.utc),
+            )
+        )
         
         # Add order products with snapshots
         for product in products:
@@ -175,34 +184,46 @@ class OrderService:
         order_id: UUID
     ) -> Order:
         """Mark an order as paid."""
-        order = await self.get_by_id(order_id)
-        
-        if not order:
-            raise NotFoundException("Order not found")
-        
-        order.status = OrderStatus.PAID.value
-        order.paid_at = datetime.utcnow()
-        
-        await self.db.flush()
-        await self.db.refresh(order)
-        
-        return order
+        return await self.change_status(order_id, OrderStatus.PAID)
     
     async def mark_as_failed(
         self,
         order_id: UUID
     ) -> Order:
         """Mark an order as failed."""
+        return await self.change_status(order_id, OrderStatus.FAILED)
+
+    async def change_status(
+        self,
+        order_id: UUID,
+        status: OrderStatus,
+        changed_at: Optional[datetime] = None,
+    ) -> Order:
+        """Change an order's status and append the transition timestamp."""
+
         order = await self.get_by_id(order_id)
-        
         if not order:
             raise NotFoundException("Order not found")
-        
-        order.status = OrderStatus.FAILED.value
-        
+
+        status_value = status.value if isinstance(status, OrderStatus) else status
+        if order.status == status_value:
+            return order
+
+        transition_at = changed_at or datetime.now(timezone.utc)
+        order.status = status_value
+        if status_value == OrderStatus.PAID.value and not order.paid_at:
+            order.paid_at = transition_at
+
+        self.db.add(
+            OrderStatusHistory(
+                order_id=order.id,
+                status=status_value,
+                changed_at=transition_at,
+            )
+        )
         await self.db.flush()
         await self.db.refresh(order)
-        
+
         return order
     
     async def list_orders(
@@ -425,7 +446,6 @@ class OrderService:
     async def update(
         self,
         order_id: UUID,
-        status: Optional[OrderStatus] = None,
         total_amount: Optional[Decimal] = None,
         paid_at: Optional[datetime] = None
     ) -> Order:
@@ -434,12 +454,6 @@ class OrderService:
         
         if not order:
             raise NotFoundException("Order not found")
-        
-        if status is not None:
-            order.status = status.value if isinstance(status, OrderStatus) else status
-            
-            if status == OrderStatus.PAID and not order.paid_at:
-                order.paid_at = datetime.utcnow()
         
         if total_amount is not None:
             order.total_amount = total_amount

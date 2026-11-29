@@ -23,6 +23,8 @@ from app.schemas.order import (
     OrderStatusEmailRecipient,
     OrderStatusEmailRequest,
     OrderStatusEmailResponse,
+    OrderStatusHistoryResponse,
+    OrderStatusUpdate,
     OrderUpdate,
 )
 from app.schemas.vendor import VendorDashboardStats
@@ -101,6 +103,10 @@ def _build_response(order: Order, vendor_id: Optional[UUID] = None) -> OrderResp
         paid_at=order.paid_at,
         delivery_address=order.delivery_address or None,
         products=_order_products(order, vendor_id),
+        status_history=[
+            OrderStatusHistoryResponse.model_validate(item)
+            for item in getattr(order, "status_history", [])
+        ],
         visitor=UserRef.model_validate(order.visitor) if order.visitor else None,
         family_admin=(
             UserRef.model_validate(order.family_admin) if order.family_admin else None
@@ -341,7 +347,7 @@ async def get_order(
     # Self-heal orders whose Stripe webhook was lost or failed: ask Stripe for
     # the real session state and apply it before answering.
     if await reconcile_order_status(order):
-        await db.refresh(order, ["status", "paid_at"])
+        await db.refresh(order, ["status", "paid_at", "status_history"])
 
     vendor_id = (
         current_user.vendor_id
@@ -427,32 +433,29 @@ async def send_order_status_email(
     )
 
 
-@router.put("/{order_id}", response_model=OrderResponse)
-async def update_order(
+@router.patch("/{order_id}/status", response_model=OrderResponse)
+async def change_order_status(
     order_id: UUID,
-    order_data: OrderUpdate,
+    order_data: OrderStatusUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.VENDOR))
+    current_user: User = Depends(
+        require_role(UserRole.SUPER_ADMIN, UserRole.VENDOR)
+    ),
 ):
     """
-    Update order.
+    Change an order's status and append a timestamped history entry.
 
-    - SUPER_ADMIN: can update status, total_amount, and paid_at.
-      When status is set to PAID, paid_at is automatically set if not provided.
-    - VENDOR: can only change the fulfillment status (PROCESSING, SHIPPING,
-      COMPLETED, CANCELED) of paid orders that contain their gifts.
+    - SUPER_ADMIN: may set any order status.
+    - VENDOR: may move paid orders containing their gifts through fulfillment
+      statuses.
     """
     order_service = OrderService(db)
 
     if current_user.role == UserRole.VENDOR.value:
         if not current_user.vendor_id:
             raise PermissionDenied("Vendor user must be linked to a vendor entity")
-        if order_data.total_amount is not None or order_data.paid_at is not None:
-            raise PermissionDenied("Vendors can only update the order status")
-        if order_data.status is None:
-            raise ValidationError("A status is required")
         if order_data.status not in VENDOR_ALLOWED_STATUSES:
-            allowed = ", ".join(s.value for s in VENDOR_ALLOWED_STATUSES)
+            allowed = ", ".join(sorted(s.value for s in VENDOR_ALLOWED_STATUSES))
             raise PermissionDenied(f"Vendors can only set the status to: {allowed}")
 
         existing = await order_service.get_by_id(order_id)
@@ -469,21 +472,17 @@ async def update_order(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Order not found or does not contain your vendor's gifts",
             )
-        if existing.status not in {s.value for s in VENDOR_EDITABLE_CURRENT_STATUSES}:
+        if existing.status not in {
+            item.value for item in VENDOR_EDITABLE_CURRENT_STATUSES
+        }:
             raise ValidationError(
                 "Only paid orders can be moved through fulfillment statuses"
             )
 
     try:
-        order = await order_service.update(
-            order_id=order_id,
-            status=order_data.status,
-            total_amount=order_data.total_amount,
-            paid_at=order_data.paid_at
-        )
-        
+        order = await order_service.change_status(order_id, order_data.status)
         await db.commit()
-        
+
         order = await order_service.get_by_id(order.id, load_products=True)
         vendor_id = (
             current_user.vendor_id
@@ -492,8 +491,42 @@ async def update_order(
         )
         response = _build_response(order, vendor_id)
         if vendor_id is not None:
-            response = await _attach_vendor_context(order_service, response, vendor_id)
+            response = await _attach_vendor_context(
+                order_service, response, vendor_id
+            )
         return response
+    except NotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+
+
+@router.put("/{order_id}", response_model=OrderResponse)
+async def update_order(
+    order_id: UUID,
+    order_data: OrderUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_super_admin),
+):
+    """
+    Update non-status order fields (SUPER_ADMIN only).
+
+    Use PATCH /api/orders/{order_id}/status for every status change.
+    """
+    order_service = OrderService(db)
+
+    try:
+        order = await order_service.update(
+            order_id=order_id,
+            total_amount=order_data.total_amount,
+            paid_at=order_data.paid_at,
+        )
+
+        await db.commit()
+
+        order = await order_service.get_by_id(order.id, load_products=True)
+        return _build_response(order)
     except NotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

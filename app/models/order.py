@@ -1,8 +1,8 @@
 import enum
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
-from sqlalchemy import String, DateTime, ForeignKey, Numeric, Integer, JSON
+from sqlalchemy import String, DateTime, ForeignKey, Numeric, Integer, JSON, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from typing import Optional, List
 
@@ -125,9 +125,44 @@ class Order(Base):
         back_populates="order",
         cascade="all, delete-orphan"
     )
+
+    status_history: Mapped[List["OrderStatusHistory"]] = relationship(
+        "OrderStatusHistory",
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="OrderStatusHistory.changed_at",
+    )
     
     def __repr__(self) -> str:
         return f"<Order(id={self.id}, status={self.status}, total={self.total_amount})>"
+
+
+class OrderStatusHistory(Base):
+    """Append-only record of an order status transition."""
+
+    __tablename__ = "order_status_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default="gen_random_uuid()",
+    )
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(50), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    order: Mapped["Order"] = relationship("Order", back_populates="status_history")
+
+
+Index("idx_order_status_history_order_id", OrderStatusHistory.order_id)
+Index("idx_order_status_history_status", OrderStatusHistory.status)
 
 
 class OrderProduct(Base):

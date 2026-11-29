@@ -1,5 +1,5 @@
 from uuid import UUID
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import Optional, List
 from datetime import datetime
 from decimal import Decimal
@@ -33,6 +33,17 @@ class OrderProductResponse(BaseModel):
     quantity: int
 
 
+class OrderStatusHistoryResponse(BaseModel):
+    """One timestamped order status transition."""
+
+    id: UUID
+    status: OrderStatus
+    changed_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class OrderResponse(BaseModel):
     """Schema for order response."""
     id: UUID
@@ -48,6 +59,7 @@ class OrderResponse(BaseModel):
     # Snapshot of the collection's delivery address taken at checkout
     delivery_address: Optional[DeliveryAddress] = None
     products: List[OrderProductResponse] = Field(default_factory=list)
+    status_history: List[OrderStatusHistoryResponse] = Field(default_factory=list)
     # Enriched context, populated on list and detail endpoints
     visitor: Optional[UserRef] = None
     family_admin: Optional[UserRef] = None
@@ -62,10 +74,20 @@ class OrderResponse(BaseModel):
 
 
 class OrderUpdate(BaseModel):
-    """Schema for updating an order."""
-    status: Optional[OrderStatus] = None
+    """Schema for non-status order updates."""
+
+    model_config = ConfigDict(extra="forbid")
+
     total_amount: Optional[Decimal] = Field(None, gt=0)
     paid_at: Optional[datetime] = None
+
+
+class OrderStatusUpdate(BaseModel):
+    """Schema for the dedicated order status transition endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: OrderStatus
 
 
 class OrderStatusEmailRequest(BaseModel):

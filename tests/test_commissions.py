@@ -18,7 +18,7 @@ os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 from app.models.finance import OrderCommission, Wallet, WalletType
 from app.models.funeral_home import FuneralHome
 from app.models.gift_collection import GiftCollection, PreferredDeliveryLocation
-from app.models.order import Order, OrderProduct
+from app.models.order import Order, OrderProduct, OrderStatusHistory
 from app.models.user import User
 from app.schemas.gift_collection import GiftInCollection
 from app.schemas.product import ProductCreate
@@ -242,6 +242,9 @@ async def test_order_service_create_order_creates_commission_snapshot_for_collec
     assert order.delivery_address == delivery_address
     assert order.delivery_address is not collection.delivery_address
     assert any(isinstance(item, Order) for item in db.added)
+    history = next(item for item in db.added if isinstance(item, OrderStatusHistory))
+    assert history.order_id == order.id
+    assert history.status == "PENDING"
     saved_product = next(item for item in db.added if isinstance(item, OrderProduct))
     assert saved_product.product_price == Decimal("20.00")
     assert saved_product.base_price == Decimal("10.00")
