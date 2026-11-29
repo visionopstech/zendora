@@ -277,6 +277,14 @@ class FakeCollectionService(GiftCollectionService):
         return all(c.public_slug != public_slug for c in self.store)
 
     async def create_from_default_collection(self, **kwargs):
+        default_data = kwargs.get("default_collection_data") or {}
+        overrides = kwargs.get("overrides") or {}
+        override_fields = kwargs.get("override_fields") or set()
+        title = (
+            overrides.get("title")
+            if "title" in override_fields
+            else default_data.get("title")
+        )
         collection = GiftCollection(
             id=uuid4(),
             family_admin_id=kwargs["family_admin_id"],
@@ -284,6 +292,7 @@ class FakeCollectionService(GiftCollectionService):
             funeral_home_id=kwargs["funeral_home_id"],
             source_default_collection_id=kwargs["source_default_collection_id"],
             public_slug=kwargs["public_slug"],
+            title=title,
             status=GiftCollectionStatus.PUBLISHED.value,
         )
         self.store.append(collection)
@@ -1061,6 +1070,37 @@ async def test_requested_default_collection_is_used_when_applicable():
     )
     assert result.collection.status == FoveoEntityStatus.CREATED
     assert service.db.collections[0].source_default_collection_id == chosen.id
+    assert service.db.collections[0].title == "Jordan-River"
+
+
+@pytest.mark.asyncio
+async def test_collection_title_from_foveo_overrides_deceased_name():
+    service = _service()
+    result = await service.sync(
+        _stream_payload(collection=FoveoCollectionBlock(title="From Foveo"))
+    )
+    assert result.collection.status == FoveoEntityStatus.CREATED
+    assert service.db.collections[0].title == "From Foveo"
+
+
+@pytest.mark.asyncio
+async def test_collection_title_uses_deceased_name_when_present():
+    service = _service()
+    result = await service.sync(_stream_payload())
+    assert result.collection.status == FoveoEntityStatus.CREATED
+    assert service.db.collections[0].title == "Jordan-River"
+
+
+@pytest.mark.asyncio
+async def test_collection_title_falls_back_to_default_when_deceased_name_empty():
+    service = _service()
+    result = await service.sync(
+        _stream_payload(
+            family=_family_block(deceased_first_name=None, deceased_last_name=None)
+        )
+    )
+    assert result.collection.status == FoveoEntityStatus.CREATED
+    assert service.db.collections[0].title == "In loving memory"
 
 
 @pytest.mark.asyncio

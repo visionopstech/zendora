@@ -2,7 +2,7 @@ import enum
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FoveoEventType(str, enum.Enum):
@@ -74,9 +74,12 @@ class FoveoCollectionBlock(BaseModel):
 
     The block is never required: on a stream event Zendora creates the
     collection whenever the family is applied. Zendora always picks the slug.
+    When title is omitted, Zendora uses deceased first-last (hyphenated),
+    or the chosen default collection's title if both names are empty.
     """
 
     default_collection_id: Optional[UUID] = None
+    title: Optional[str] = Field(None, max_length=255)
 
 
 class FoveoSyncRequest(BaseModel):

@@ -263,6 +263,20 @@ class FoveoSyncService:
             except ConflictError as exc:
                 return _collection_result(FoveoEntityStatus.CONFLICT, detail=exc.message)
 
+        overrides: dict = {}
+        override_fields: set[str] = set()
+        if payload.collection is not None and "title" in payload.collection.model_fields_set:
+            overrides["title"] = payload.collection.title
+            override_fields.add("title")
+        else:
+            deceased_title = _title_from_deceased_name(
+                family_user.deceased_first_name,
+                family_user.deceased_last_name,
+            )
+            if deceased_title is not None:
+                overrides["title"] = deceased_title
+                override_fields.add("title")
+
         public_slug = await self.collections.generate_unique_public_slug()
         try:
             async with self.db.begin_nested():
@@ -275,8 +289,8 @@ class FoveoSyncService:
                     default_collection_data=self.defaults.build_collection_payload(
                         default_collection
                     ),
-                    overrides={},
-                    override_fields=set(),
+                    overrides=overrides,
+                    override_fields=override_fields,
                 )
                 collection.foveo_stream_id = stream_id
                 await self.db.flush()
@@ -700,6 +714,22 @@ class FoveoSyncService:
         user.funeral_home_id = funeral_home.id
         await self.db.flush()
         return None
+
+
+def _title_from_deceased_name(
+    deceased_first_name: Optional[str],
+    deceased_last_name: Optional[str],
+) -> Optional[str]:
+    """Build a collection title from deceased names, or None when both are empty."""
+
+    parts = [
+        part.strip()
+        for part in (deceased_first_name, deceased_last_name)
+        if part and part.strip()
+    ]
+    if not parts:
+        return None
+    return "-".join(parts)
 
 
 def _collection_result(
