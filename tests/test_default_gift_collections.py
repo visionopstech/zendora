@@ -320,6 +320,90 @@ async def test_resolve_for_user_falls_back_to_zendora_when_hierarchy_is_empty():
 
 
 @pytest.mark.asyncio
+async def test_resolve_for_funeral_home_prefers_home_director_defaults():
+    service = DefaultGiftCollectionService(AsyncMock())
+    funeral_home_id = uuid4()
+    director_ids = [uuid4(), uuid4()]
+    active = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=director_ids[0],
+        funeral_home_id=funeral_home_id,
+        is_active=True,
+    )
+    inactive = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=director_ids[1],
+        funeral_home_id=funeral_home_id,
+        is_active=False,
+    )
+    service.get_funeral_home_director_ids = AsyncMock(return_value=director_ids)
+    service.list_collections = AsyncMock(return_value=([active, inactive], 2))
+
+    resolved = await service.resolve_for_funeral_home(funeral_home_id)
+
+    assert resolved == [active]
+    assert service.list_collections.await_count == 1
+    assert service.list_collections.await_args.kwargs["owner_user_ids"] == director_ids
+
+
+@pytest.mark.asyncio
+async def test_inactive_home_defaults_still_suppress_zendora_fallback():
+    service = DefaultGiftCollectionService(AsyncMock())
+    funeral_home_id = uuid4()
+    director_id = uuid4()
+    inactive = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=director_id,
+        funeral_home_id=funeral_home_id,
+        is_active=False,
+    )
+    service.get_funeral_home_director_ids = AsyncMock(return_value=[director_id])
+    service.list_collections = AsyncMock(return_value=([inactive], 1))
+
+    resolved = await service.resolve_for_funeral_home(funeral_home_id)
+
+    assert resolved == []
+    assert service.list_collections.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_funeral_home_without_defaults_falls_back_to_zendora():
+    service = DefaultGiftCollectionService(AsyncMock())
+    funeral_home_id = uuid4()
+    zendora = [make_default()]
+    service.get_funeral_home_director_ids = AsyncMock(return_value=[uuid4()])
+    service.list_collections = AsyncMock(side_effect=[([], 0), (zendora, 1)])
+
+    resolved = await service.resolve_for_funeral_home(funeral_home_id)
+
+    assert resolved == zendora
+    assert service.list_collections.await_count == 2
+    assert (
+        service.list_collections.await_args_list[1].kwargs["owner_scope"]
+        == DefaultCollectionScope.ZENDORA
+    )
+
+
+@pytest.mark.asyncio
+async def test_director_can_apply_default_from_funeral_home_catalog():
+    service = DefaultGiftCollectionService(AsyncMock())
+    director = make_user(UserRole.DIRECTOR, funeral_home_id=uuid4())
+    default_collection = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=uuid4(),
+        funeral_home_id=director.funeral_home_id,
+    )
+    service.resolve_for_funeral_home = AsyncMock(return_value=[default_collection])
+
+    assert await service.is_applicable_to_user(director, default_collection) is True
+    service.resolve_for_funeral_home.assert_awaited_once_with(
+        director.funeral_home_id,
+        active_only=True,
+        load_products=False,
+    )
+
+
+@pytest.mark.asyncio
 async def test_can_manage_owner_covers_own_and_managed_families():
     funeral_home_id = uuid4()
     director = make_user(UserRole.DIRECTOR, funeral_home_id=funeral_home_id)
@@ -369,6 +453,47 @@ async def test_family_admin_cannot_manage_any_defaults():
 
 
 @pytest.mark.asyncio
+async def test_director_can_manage_director_owned_default_from_same_funeral_home():
+    funeral_home_id = uuid4()
+    actor = make_user(UserRole.DIRECTOR, funeral_home_id=funeral_home_id)
+    owner = make_user(UserRole.DIRECTOR, funeral_home_id=funeral_home_id)
+    default_collection = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=owner.id,
+        funeral_home_id=funeral_home_id,
+    )
+    service = DefaultGiftCollectionService(AsyncMock())
+    service.get_user = AsyncMock(return_value=owner)
+    service.can_manage_owner = AsyncMock(return_value=False)
+
+    assert await service.can_manage_collection(actor, default_collection) is True
+    assert await service.can_read(actor, default_collection) is True
+
+
+@pytest.mark.asyncio
+async def test_director_cannot_manage_zendora_or_another_home_default():
+    funeral_home_id = uuid4()
+    actor = make_user(UserRole.DIRECTOR, funeral_home_id=funeral_home_id)
+    other_owner = make_user(UserRole.DIRECTOR, funeral_home_id=uuid4())
+    service = DefaultGiftCollectionService(AsyncMock())
+    service.get_user = AsyncMock(return_value=other_owner)
+    service.can_manage_owner = AsyncMock(return_value=False)
+
+    assert await service.can_manage_collection(actor, make_default()) is False
+    assert (
+        await service.can_manage_collection(
+            actor,
+            make_default(
+                owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+                owner_user_id=other_owner.id,
+                funeral_home_id=other_owner.funeral_home_id,
+            ),
+        )
+        is False
+    )
+
+
+@pytest.mark.asyncio
 async def test_director_listing_returns_resolved_defaults(monkeypatch):
     db = SimpleNamespace()
     current_user = make_user(UserRole.DIRECTOR, funeral_home_id=uuid4())
@@ -378,8 +503,8 @@ async def test_director_listing_returns_resolved_defaults(monkeypatch):
         products=[],
     )
     service = SimpleNamespace(
-        resolve_for_user=AsyncMock(return_value=[own]),
-        can_manage_owner=AsyncMock(return_value=True),
+        resolve_for_funeral_home=AsyncMock(return_value=[own]),
+        can_manage_collection=AsyncMock(return_value=True),
     )
     pagination = make_pagination()
 
@@ -398,7 +523,10 @@ async def test_director_listing_returns_resolved_defaults(monkeypatch):
         current_user=current_user,
     )
 
-    assert service.resolve_for_user.await_args.kwargs["active_only"] is False
+    assert service.resolve_for_funeral_home.await_args.args == (
+        current_user.funeral_home_id,
+    )
+    assert service.resolve_for_funeral_home.await_args.kwargs["active_only"] is False
     assert len(response.items) == 1
     assert response.items[0].name == own.name
     assert response.items[0].can_edit is True
@@ -416,8 +544,8 @@ async def test_inherited_defaults_are_flagged_read_only(monkeypatch):
         products=[],
     )
     service = SimpleNamespace(
-        resolve_for_user=AsyncMock(return_value=[inherited]),
-        can_manage_owner=AsyncMock(return_value=False),
+        resolve_for_funeral_home=AsyncMock(return_value=[inherited]),
+        can_manage_collection=AsyncMock(return_value=False),
     )
 
     monkeypatch.setattr(
@@ -450,7 +578,7 @@ async def test_family_admin_sees_own_defaults_without_edit_rights(monkeypatch):
     )
     service = SimpleNamespace(
         resolve_for_user=AsyncMock(return_value=[own]),
-        can_manage_owner=AsyncMock(return_value=False),
+        can_manage_collection=AsyncMock(return_value=False),
     )
 
     monkeypatch.setattr(
@@ -535,7 +663,7 @@ async def test_director_cannot_modify_inherited_default(monkeypatch):
     )
     service = SimpleNamespace(
         get_by_id=AsyncMock(return_value=default_collection),
-        can_manage_owner=AsyncMock(return_value=False),
+        can_manage_collection=AsyncMock(return_value=False),
         can_read=AsyncMock(return_value=True),
     )
 
@@ -553,6 +681,69 @@ async def test_director_cannot_modify_inherited_default(monkeypatch):
 
     assert exc.value.status_code == 403
     assert "read-only" in exc.value.detail
+
+
+@pytest.mark.asyncio
+async def test_director_can_deactivate_funeral_home_default(monkeypatch):
+    db = SimpleNamespace(commit=AsyncMock())
+    funeral_home_id = uuid4()
+    current_user = make_user(UserRole.DIRECTOR, funeral_home_id=funeral_home_id)
+    default_collection = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=uuid4(),
+        funeral_home_id=funeral_home_id,
+        is_active=False,
+    )
+    service = SimpleNamespace(
+        get_by_id=AsyncMock(return_value=default_collection),
+        can_manage_collection=AsyncMock(return_value=True),
+        deactivate=AsyncMock(return_value=default_collection),
+    )
+    monkeypatch.setattr(
+        default_collections_api, "DefaultGiftCollectionService", lambda _: service
+    )
+
+    response = await default_collections_api.deactivate_default_gift_collection(
+        default_collection_id=default_collection.id,
+        db=db,
+        current_user=current_user,
+    )
+
+    service.deactivate.assert_awaited_once_with(default_collection.id)
+    db.commit.assert_awaited_once()
+    assert response.can_edit is True
+
+
+@pytest.mark.asyncio
+async def test_director_can_activate_funeral_home_default(monkeypatch):
+    db = SimpleNamespace(commit=AsyncMock())
+    funeral_home_id = uuid4()
+    current_user = make_user(UserRole.DIRECTOR, funeral_home_id=funeral_home_id)
+    default_collection = make_default(
+        owner_scope=DefaultCollectionScope.FUNERAL_HOME.value,
+        owner_user_id=uuid4(),
+        funeral_home_id=funeral_home_id,
+        is_active=True,
+    )
+    service = SimpleNamespace(
+        get_by_id=AsyncMock(return_value=default_collection),
+        can_manage_collection=AsyncMock(return_value=True),
+        update=AsyncMock(return_value=default_collection),
+    )
+    monkeypatch.setattr(
+        default_collections_api, "DefaultGiftCollectionService", lambda _: service
+    )
+
+    response = await default_collections_api.update_default_gift_collection(
+        default_collection_id=default_collection.id,
+        collection_data=DefaultGiftCollectionUpdate(is_active=True),
+        db=db,
+        current_user=current_user,
+    )
+
+    assert service.update.await_args.kwargs["is_active"] is True
+    db.commit.assert_awaited_once()
+    assert response.can_edit is True
 
 
 @pytest.mark.asyncio
@@ -637,6 +828,7 @@ async def test_super_admin_can_create_deactivate_and_delete_default(monkeypatch)
     created = make_default(created_by=current_user.id)
     service = SimpleNamespace(
         can_manage_owner=AsyncMock(return_value=True),
+        can_manage_collection=AsyncMock(return_value=True),
         create=AsyncMock(return_value=created),
         get_by_id=AsyncMock(return_value=created),
         deactivate=AsyncMock(return_value=created),

@@ -51,8 +51,8 @@ async def _assert_can_write(
     current_user: User,
     default_collection: DefaultGiftCollection,
 ) -> None:
-    """Only the owner, or someone managing that owner, may modify a default."""
-    if await service.can_manage_owner(current_user, default_collection.owner_level_id):
+    """Only an authorized manager of this collection may modify it."""
+    if await service.can_manage_collection(current_user, default_collection):
         return
 
     if await service.can_read(current_user, default_collection):
@@ -89,17 +89,21 @@ async def _build_responses(
     current_user: User,
     collections: List[DefaultGiftCollection],
 ) -> List[DefaultGiftCollectionResponse]:
-    manageable: dict[Optional[UUID], bool] = {}
+    manageable: dict[tuple[Optional[UUID], Optional[UUID], str], bool] = {}
     responses = []
 
     for collection in collections:
-        owner_level_id = collection.owner_level_id
-        if owner_level_id not in manageable:
-            manageable[owner_level_id] = await service.can_manage_owner(
-                current_user, owner_level_id
+        management_scope = (
+            collection.owner_level_id,
+            collection.funeral_home_id,
+            collection.owner_scope,
+        )
+        if management_scope not in manageable:
+            manageable[management_scope] = await service.can_manage_collection(
+                current_user, collection
             )
         responses.append(
-            _build_response(collection, manageable[owner_level_id], current_user)
+            _build_response(collection, manageable[management_scope], current_user)
         )
 
     return responses
@@ -195,10 +199,10 @@ async def list_default_gift_collections(
     List default gift collections, scoped by role.
 
     - SUPER_ADMIN: everything, filterable by scope, funeral home and owner
-    - DIRECTOR and FAMILY_ADMIN: their own defaults, or those of the nearest
-      user above them in the hierarchy when they have none of their own. A
-      family admin falls back to their director, a director to the main
-      director, and a main director to Zendora.
+    - DIRECTOR: director-owned defaults from their funeral home. Zendora
+      defaults are returned only when the home has no director-owned defaults.
+    - FAMILY_ADMIN: their own defaults, or those of the nearest user above
+      them in the hierarchy when they have none of their own.
 
     Pass `owner_user_id` to inspect the defaults of a single user you are
     responsible for, such as one of your family admins. Each item carries
@@ -235,6 +239,11 @@ async def list_default_gift_collections(
     if owner_user_id is not None:
         resolved = await service.list_owned_by(
             owner_user_id,
+            active_only=not include_inactive,
+        )
+    elif current_user.role == UserRole.DIRECTOR.value:
+        resolved = await service.resolve_for_funeral_home(
+            current_user.funeral_home_id,
             active_only=not include_inactive,
         )
     else:
@@ -281,15 +290,13 @@ async def get_default_gift_collection(
             detail="Default gift collection not found",
         )
 
-    if not await service.can_read(current_user, default_collection):
+    can_edit = await service.can_manage_collection(current_user, default_collection)
+    if not can_edit and not await service.can_read(current_user, default_collection):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to view this default gift collection",
         )
 
-    can_edit = await service.can_manage_owner(
-        current_user, default_collection.owner_level_id
-    )
     return _build_response(default_collection, can_edit, current_user)
 
 

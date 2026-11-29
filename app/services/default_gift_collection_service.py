@@ -60,6 +60,7 @@ class DefaultGiftCollectionService:
         offset: Optional[int] = None,
         limit: Optional[int] = None,
         load_products: bool = True,
+        owner_user_ids: Optional[List[UUID]] = None,
     ) -> tuple[List[DefaultGiftCollection], int]:
         """
         List default gift collections.
@@ -108,6 +109,8 @@ class DefaultGiftCollectionService:
 
         if owner_user_id is not None:
             filters.append(DefaultGiftCollection.owner_user_id == owner_user_id)
+        if owner_user_ids is not None:
+            filters.append(DefaultGiftCollection.owner_user_id.in_(owner_user_ids))
 
         if active_only:
             filters.append(DefaultGiftCollection.is_active == True)
@@ -156,6 +159,17 @@ class DefaultGiftCollectionService:
             select(FuneralHome.director_id).where(FuneralHome.id == funeral_home_id)
         )
         return result.scalar_one_or_none()
+
+    async def get_funeral_home_director_ids(self, funeral_home_id: UUID) -> List[UUID]:
+        """Return every director assigned to a funeral home."""
+
+        result = await self.db.execute(
+            select(User.id).where(
+                User.role == UserRole.DIRECTOR.value,
+                User.funeral_home_id == funeral_home_id,
+            )
+        )
+        return list(result.scalars().all())
 
     async def get_upper_hand(self, user: User) -> Optional[User]:
         """
@@ -251,6 +265,45 @@ class DefaultGiftCollectionService:
 
         return []
 
+    async def resolve_for_funeral_home(
+        self,
+        funeral_home_id: Optional[UUID],
+        active_only: bool = True,
+        load_products: bool = True,
+    ) -> List[DefaultGiftCollection]:
+        """
+        Resolve the director-facing funeral-home catalog.
+
+        Any director-owned default in the home suppresses the Zendora fallback,
+        including when every home default is inactive.
+        """
+
+        if funeral_home_id is not None:
+            director_ids = await self.get_funeral_home_director_ids(funeral_home_id)
+            if director_ids:
+                home_collections, _ = await self.list_collections(
+                    owner_scope=DefaultCollectionScope.FUNERAL_HOME,
+                    funeral_home_ids=[funeral_home_id],
+                    owner_user_ids=director_ids,
+                    active_only=False,
+                    load_products=load_products,
+                )
+                if home_collections:
+                    if active_only:
+                        return [
+                            collection
+                            for collection in home_collections
+                            if collection.is_active
+                        ]
+                    return home_collections
+
+        zendora_collections, _ = await self.list_collections(
+            owner_scope=DefaultCollectionScope.ZENDORA,
+            active_only=active_only,
+            load_products=load_products,
+        )
+        return zendora_collections
+
     async def is_applicable_to_user(
         self,
         user: User,
@@ -258,11 +311,18 @@ class DefaultGiftCollectionService:
     ) -> bool:
         """Check whether a user may build a gift collection from this default."""
 
-        applicable = await self.resolve_for_user(
-            user,
-            active_only=True,
-            load_products=False,
-        )
+        if user.role == UserRole.DIRECTOR.value:
+            applicable = await self.resolve_for_funeral_home(
+                user.funeral_home_id,
+                active_only=True,
+                load_products=False,
+            )
+        else:
+            applicable = await self.resolve_for_user(
+                user,
+                active_only=True,
+                load_products=False,
+            )
         return any(item.id == default_collection.id for item in applicable)
 
     async def can_manage_owner(self, actor: User, owner_user_id: Optional[UUID]) -> bool:
@@ -300,10 +360,38 @@ class DefaultGiftCollectionService:
             and owner.funeral_home_id == actor.funeral_home_id
         )
 
+    async def can_manage_collection(
+        self,
+        actor: User,
+        default_collection: DefaultGiftCollection,
+    ) -> bool:
+        """Whether the actor may modify this specific default collection."""
+
+        if actor.role == UserRole.SUPER_ADMIN.value:
+            return True
+
+        if (
+            actor.role == UserRole.DIRECTOR.value
+            and actor.funeral_home_id is not None
+            and default_collection.owner_scope
+            == DefaultCollectionScope.FUNERAL_HOME.value
+            and default_collection.funeral_home_id == actor.funeral_home_id
+            and default_collection.owner_user_id is not None
+        ):
+            owner = await self.get_user(default_collection.owner_user_id)
+            if (
+                owner is not None
+                and owner.role == UserRole.DIRECTOR.value
+                and owner.funeral_home_id == actor.funeral_home_id
+            ):
+                return True
+
+        return await self.can_manage_owner(actor, default_collection.owner_level_id)
+
     async def can_read(self, actor: User, default_collection: DefaultGiftCollection) -> bool:
         """Readable when the default is the actor's own, an upper hand's, or managed."""
 
-        if actor.role == UserRole.SUPER_ADMIN.value:
+        if await self.can_manage_collection(actor, default_collection):
             return True
 
         owner_level_id = default_collection.owner_level_id
