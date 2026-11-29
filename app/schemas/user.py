@@ -131,6 +131,13 @@ class ProfileUpdate(BaseModel):
     last_name: Optional[str] = None
 
 
+class PasswordChangeRequest(BaseModel):
+    """Schema for changing the authenticated user's password."""
+
+    current_password: Optional[str] = Field(None, min_length=1)
+    new_password: str = Field(..., min_length=8)
+
+
 class UserManagementUpdate(BaseModel):
     """Schema for updating user (management operations)."""
     email: Optional[EmailStr] = None

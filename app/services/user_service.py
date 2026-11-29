@@ -7,7 +7,7 @@ import secrets
 
 from app.models.user import User, UserRole
 from app.core.security import hash_password, verify_password
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import NotFoundException, UnauthorizedError
 
 
 class UserService:
@@ -99,6 +99,29 @@ class UserService:
         await self.db.flush()
         await self.db.refresh(user)
         
+        return user
+
+    async def change_own_password(
+        self,
+        user_id: UUID,
+        current_password: Optional[str],
+        new_password: str,
+    ) -> User:
+        """Verify the current password, then set a new local password."""
+
+        user = await self.get_by_id(user_id)
+        if not user:
+            raise NotFoundException("User not found")
+
+        if user.password_hash and (
+            not current_password
+            or not verify_password(current_password, user.password_hash)
+        ):
+            raise UnauthorizedError("Current password is incorrect")
+
+        user.password_hash = hash_password(new_password)
+        await self.db.flush()
+        await self.db.refresh(user)
         return user
     
     def generate_password(self, length: int = 12) -> str:

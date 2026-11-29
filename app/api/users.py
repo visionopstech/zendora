@@ -8,9 +8,22 @@ from app.models.user import User, UserRole
 from app.dependencies.auth import get_current_user, require_super_admin, require_super_admin_or_director
 from app.services.director_scope import director_can_read_family, is_main_director
 from app.schemas.common import PaginatedResponse, PaginationParams
-from app.schemas.user import UserCreate, UserManagementUpdate, UserResponse, ProfileUpdate
+from app.schemas.user import (
+    AuthStatusResponse,
+    PasswordChangeRequest,
+    ProfileUpdate,
+    UserCreate,
+    UserManagementUpdate,
+    UserResponse,
+)
 from app.services.user_management_service import UserManagementService
-from app.core.exceptions import NotFoundException, ConflictError, PermissionDenied
+from app.services.user_service import UserService
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundException,
+    PermissionDenied,
+    UnauthorizedError,
+)
 
 router = APIRouter()
 
@@ -146,6 +159,35 @@ async def update_my_profile(
     )
     await db.commit()
     return UserResponse.model_validate(user)
+
+
+@router.patch("/me/password", response_model=AuthStatusResponse)
+async def change_my_password(
+    payload: PasswordChangeRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Change the authenticated user's own password."""
+
+    service = UserService(db)
+    try:
+        await service.change_own_password(
+            user_id=current_user.id,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+        await db.commit()
+        return AuthStatusResponse(message="Password updated successfully")
+    except UnauthorizedError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+    except NotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
 
 
 @router.get("/{user_id}", response_model=UserResponse)
