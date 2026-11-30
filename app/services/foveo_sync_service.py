@@ -204,8 +204,9 @@ class FoveoSyncService:
         """
         Ensure the stream has exactly one gift collection, owned by its family.
 
-        Created from a default collection with a random slug. Never deletes or
-        re-owns a collection; an existing one only follows its director.
+        Created from a default collection with a public slug derived from the
+        collection title (lowercased; ``-x`` suffix on collision). Never deletes
+        or re-owns a collection; an existing one only follows its director.
         """
         if (
             family_user is None
@@ -277,7 +278,15 @@ class FoveoSyncService:
                 overrides["title"] = deceased_title
                 override_fields.add("title")
 
-        public_slug = await self.collections.generate_unique_public_slug()
+        default_payload = self.defaults.build_collection_payload(default_collection)
+        title_for_slug = (
+            overrides["title"]
+            if "title" in override_fields
+            else default_payload.get("title")
+        )
+        public_slug = await self.collections.generate_unique_public_slug(
+            from_title=title_for_slug
+        )
         try:
             async with self.db.begin_nested():
                 collection = await self.collections.create_from_default_collection(
@@ -286,9 +295,7 @@ class FoveoSyncService:
                     director_id=director_id,
                     funeral_home_id=funeral_home_id,
                     source_default_collection_id=default_collection.id,
-                    default_collection_data=self.defaults.build_collection_payload(
-                        default_collection
-                    ),
+                    default_collection_data=default_payload,
                     overrides=overrides,
                     override_fields=override_fields,
                 )

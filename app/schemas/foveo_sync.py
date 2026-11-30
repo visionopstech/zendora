@@ -73,9 +73,10 @@ class FoveoCollectionBlock(BaseModel):
     Optional hints for the gift collection Zendora creates for a stream.
 
     The block is never required: on a stream event Zendora creates the
-    collection whenever the family is applied. Zendora always picks the slug.
-    When title is omitted, Zendora uses deceased first-last (hyphenated),
-    or the chosen default collection's title if both names are empty.
+    collection whenever the family is applied. Zendora derives the public slug
+    from the collection title (lowercased; hyphen + random character on
+    collision). When title is omitted, Zendora uses deceased first-last
+    (hyphenated), or the chosen default collection's title if both names are empty.
     """
 
     default_collection_id: Optional[UUID] = None

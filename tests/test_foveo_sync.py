@@ -808,14 +808,13 @@ def _stream_payload(**kwargs):
 
 
 @pytest.mark.asyncio
-async def test_stream_creates_collection_from_default_with_random_slug():
+async def test_stream_creates_collection_from_default_with_title_slug():
     service = _service()
     default = service.defaults.available[0]
     result = await service.sync(_stream_payload())
 
     assert result.collection.status == FoveoEntityStatus.CREATED
-    assert result.collection.public_slug
-    assert len(result.collection.public_slug) >= 3
+    assert result.collection.public_slug == "jordan-river"
     collection = service.db.collections[0]
     stream = next(u for u in service.db.users if u.foveo_user_id == 11)
     family = next(u for u in service.db.users if u.foveo_user_id == 12)
@@ -825,16 +824,41 @@ async def test_stream_creates_collection_from_default_with_random_slug():
     assert collection.director_id == stream.id
     assert collection.funeral_home_id == service.db.funeral_homes[0].id
     assert collection.source_default_collection_id == default.id
+    assert collection.public_slug == "jordan-river"
 
 
 @pytest.mark.asyncio
-async def test_collection_slugs_are_random_and_valid():
+async def test_collection_slugs_are_random_and_valid_without_title():
     from app.schemas.gift_collection import PUBLIC_SLUG_PATTERN
 
     service = _service()
     slugs = {await service.collections.generate_unique_public_slug() for _ in range(20)}
     assert len(slugs) == 20
     assert all(PUBLIC_SLUG_PATTERN.fullmatch(s) and 3 <= len(s) <= 100 for s in slugs)
+
+
+@pytest.mark.asyncio
+async def test_collection_slug_from_title_and_suffix_on_collision():
+    from app.schemas.gift_collection import PUBLIC_SLUG_PATTERN
+
+    service = _service()
+    first = await service.collections.generate_unique_public_slug(from_title="Jordan-River")
+    assert first == "jordan-river"
+
+    service.db.collections.append(
+        GiftCollection(
+            id=uuid4(),
+            family_admin_id=uuid4(),
+            public_slug="jordan-river",
+            title="Taken",
+            status=GiftCollectionStatus.PUBLISHED.value,
+        )
+    )
+    second = await service.collections.generate_unique_public_slug(from_title="Jordan-River")
+    assert second.startswith("jordan-river-")
+    assert len(second) == len("jordan-river-") + 1
+    assert PUBLIC_SLUG_PATTERN.fullmatch(second)
+    assert second != first
 
 
 @pytest.mark.asyncio
@@ -1081,6 +1105,7 @@ async def test_collection_title_from_foveo_overrides_deceased_name():
     )
     assert result.collection.status == FoveoEntityStatus.CREATED
     assert service.db.collections[0].title == "From Foveo"
+    assert service.db.collections[0].public_slug == "from-foveo"
 
 
 @pytest.mark.asyncio
@@ -1089,6 +1114,7 @@ async def test_collection_title_uses_deceased_name_when_present():
     result = await service.sync(_stream_payload())
     assert result.collection.status == FoveoEntityStatus.CREATED
     assert service.db.collections[0].title == "Jordan-River"
+    assert service.db.collections[0].public_slug == "jordan-river"
 
 
 @pytest.mark.asyncio
@@ -1101,6 +1127,26 @@ async def test_collection_title_falls_back_to_default_when_deceased_name_empty()
     )
     assert result.collection.status == FoveoEntityStatus.CREATED
     assert service.db.collections[0].title == "In loving memory"
+    assert service.db.collections[0].public_slug == "in-loving-memory"
+
+
+@pytest.mark.asyncio
+async def test_collection_slug_gets_random_suffix_when_title_slug_taken():
+    service = _service()
+    first = await service.sync(_stream_payload(foveo_stream_id=201))
+    assert first.collection.public_slug == "jordan-river"
+
+    second = await service.sync(
+        _stream_payload(
+            event_id=uuid4(),
+            foveo_stream_id=202,
+            family=_family_block(foveo_user_id=22, email="family2@example.com"),
+        )
+    )
+    assert second.collection.status == FoveoEntityStatus.CREATED
+    assert second.collection.public_slug.startswith("jordan-river-")
+    assert len(second.collection.public_slug) == len("jordan-river-") + 1
+    assert second.collection.public_slug != first.collection.public_slug
 
 
 @pytest.mark.asyncio

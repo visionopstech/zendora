@@ -16,10 +16,16 @@ from app.models.funeral_home import FuneralHome
 from app.models.product import Product
 from app.models.user import User
 from app.core.exceptions import NotFoundException, ConflictError, PermissionDenied
+from app.schemas.gift_collection import (
+    PUBLIC_SLUG_MAX_LENGTH,
+    PUBLIC_SLUG_MIN_LENGTH,
+    public_slug_from_title,
+)
 from app.services.product_service import ProductService
 
 MAX_COLLECTIONS_PER_DIRECTOR = 5
 MAX_PUBLISHED_PER_DIRECTOR = 3
+_SLUG_ALPHABET = string.ascii_lowercase + string.digits
 
 
 class GiftCollectionService:
@@ -215,11 +221,39 @@ class GiftCollectionService:
         if published:
             await self._assert_director_published_limit(director_id)
 
-    async def generate_unique_public_slug(self, length: int = 10, attempts: int = 10) -> str:
-        """Generate a random, unused public slug (lowercase letters and digits)."""
-        alphabet = string.ascii_lowercase + string.digits
+    async def generate_unique_public_slug(
+        self,
+        length: int = 10,
+        attempts: int = 10,
+        *,
+        from_title: Optional[str] = None,
+    ) -> str:
+        """
+        Generate an unused public slug.
+
+        When ``from_title`` is set, prefers a lowercase slug derived from that
+        title. If that slug is taken, appends a hyphen and one random character
+        (e.g. ``jordan-river-x``). Falls back to a fully random slug when the
+        title cannot produce a valid base.
+        """
+        base = public_slug_from_title(from_title) if from_title else None
+        if base is not None:
+            if await self.is_slug_available(base):
+                return base
+            # Leave room for "-x" within the max length.
+            suffix_base = public_slug_from_title(
+                from_title,
+                max_length=PUBLIC_SLUG_MAX_LENGTH - 2,
+            )
+            if suffix_base is not None:
+                for _ in range(attempts):
+                    candidate = f"{suffix_base}-{secrets.choice(_SLUG_ALPHABET)}"
+                    if await self.is_slug_available(candidate):
+                        return candidate
+
+        length = max(length, PUBLIC_SLUG_MIN_LENGTH)
         for _ in range(attempts):
-            candidate = "".join(secrets.choice(alphabet) for _ in range(length))
+            candidate = "".join(secrets.choice(_SLUG_ALPHABET) for _ in range(length))
             if await self.is_slug_available(candidate):
                 return candidate
         raise ConflictError("Could not generate a unique public slug")

@@ -42,11 +42,37 @@ class GiftCollectionProductInput(BaseModel):
 
 
 PUBLIC_SLUG_PATTERN = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
+_NON_SLUG_CHARS = re.compile(r'[^a-z0-9]+')
+
+PUBLIC_SLUG_MIN_LENGTH = 3
+PUBLIC_SLUG_MAX_LENGTH = 100
 
 PUBLIC_SLUG_DESCRIPTION = (
     "Public URL slug for the collection. Lowercase letters, numbers and "
     "hyphens only; must be unique across the system."
 )
+
+
+def public_slug_from_title(
+    title: Optional[str],
+    *,
+    max_length: int = PUBLIC_SLUG_MAX_LENGTH,
+) -> Optional[str]:
+    """
+    Turn a collection title into a public-slug candidate.
+
+    Lowercases the title, replaces runs of non-alphanumeric characters with a
+    single hyphen, and returns None when the result is empty or too short.
+    """
+    if not title or not str(title).strip():
+        return None
+    slug = _NON_SLUG_CHARS.sub("-", str(title).strip().lower()).strip("-")
+    if not slug:
+        return None
+    slug = slug[:max_length].rstrip("-")
+    if len(slug) < PUBLIC_SLUG_MIN_LENGTH:
+        return None
+    return slug
 
 
 def _normalize_public_slug(value):
