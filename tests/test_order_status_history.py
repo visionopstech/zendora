@@ -17,6 +17,7 @@ os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 
 from app.api import orders as orders_api
+from app.core.exceptions import PermissionDenied, ValidationError
 from app.models.order import OrderStatus, OrderStatusHistory
 from app.models.user import UserRole
 from app.schemas.order import OrderStatusUpdate, OrderUpdate
@@ -156,3 +157,114 @@ async def test_status_endpoint_uses_transition_service_and_returns_history(monke
     db.commit.assert_awaited_once()
     assert response.status == OrderStatus.PROCESSING
     assert response.status_history[0].changed_at == changed_at
+
+
+def _main_director(*, funeral_home_id):
+    director_id = uuid4()
+    return SimpleNamespace(
+        id=director_id,
+        role=UserRole.DIRECTOR.value,
+        vendor_id=None,
+        funeral_home_id=funeral_home_id,
+        funeral_home=SimpleNamespace(director_id=director_id, id=funeral_home_id),
+        directed_funeral_home=SimpleNamespace(id=funeral_home_id),
+    )
+
+
+@pytest.mark.asyncio
+async def test_main_director_can_change_fulfillment_status(monkeypatch):
+    funeral_home_id = uuid4()
+    order = make_order(
+        funeral_home_id=funeral_home_id,
+        status=OrderStatus.PAID.value,
+    )
+    refreshed = make_order(
+        id=order.id,
+        funeral_home_id=funeral_home_id,
+        status=OrderStatus.PROCESSING.value,
+        status_history=[
+            SimpleNamespace(
+                id=uuid4(),
+                status=OrderStatus.PROCESSING.value,
+                changed_at=datetime.now(timezone.utc),
+            )
+        ],
+    )
+    service = SimpleNamespace(
+        get_by_id=AsyncMock(side_effect=[order, refreshed]),
+        change_status=AsyncMock(return_value=refreshed),
+    )
+    monkeypatch.setattr(orders_api, "OrderService", lambda _db: service)
+    db = SimpleNamespace(commit=AsyncMock())
+    current_user = _main_director(funeral_home_id=funeral_home_id)
+
+    response = await orders_api.change_order_status(
+        order_id=order.id,
+        order_data=OrderStatusUpdate(status=OrderStatus.PROCESSING),
+        db=db,
+        current_user=current_user,
+    )
+
+    service.change_status.assert_awaited_once_with(order.id, OrderStatus.PROCESSING)
+    db.commit.assert_awaited_once()
+    assert response.status == OrderStatus.PROCESSING
+
+
+@pytest.mark.asyncio
+async def test_non_main_director_cannot_change_status(monkeypatch):
+    funeral_home_id = uuid4()
+    order = make_order(funeral_home_id=funeral_home_id, status=OrderStatus.PAID.value)
+    service = SimpleNamespace(get_by_id=AsyncMock(return_value=order))
+    monkeypatch.setattr(orders_api, "OrderService", lambda _db: service)
+    current_user = SimpleNamespace(
+        id=uuid4(),
+        role=UserRole.DIRECTOR.value,
+        vendor_id=None,
+        funeral_home_id=funeral_home_id,
+        funeral_home=SimpleNamespace(director_id=uuid4(), id=funeral_home_id),
+        directed_funeral_home=None,
+    )
+
+    with pytest.raises(PermissionDenied, match="main director"):
+        await orders_api.change_order_status(
+            order_id=order.id,
+            order_data=OrderStatusUpdate(status=OrderStatus.PROCESSING),
+            db=SimpleNamespace(commit=AsyncMock()),
+            current_user=current_user,
+        )
+
+
+@pytest.mark.asyncio
+async def test_main_director_cannot_change_status_outside_home(monkeypatch):
+    order = make_order(funeral_home_id=uuid4(), status=OrderStatus.PAID.value)
+    service = SimpleNamespace(get_by_id=AsyncMock(return_value=order))
+    monkeypatch.setattr(orders_api, "OrderService", lambda _db: service)
+    current_user = _main_director(funeral_home_id=uuid4())
+
+    with pytest.raises(PermissionDenied, match="funeral home"):
+        await orders_api.change_order_status(
+            order_id=order.id,
+            order_data=OrderStatusUpdate(status=OrderStatus.PROCESSING),
+            db=SimpleNamespace(commit=AsyncMock()),
+            current_user=current_user,
+        )
+
+
+@pytest.mark.asyncio
+async def test_main_director_cannot_change_unpaid_order(monkeypatch):
+    funeral_home_id = uuid4()
+    order = make_order(
+        funeral_home_id=funeral_home_id,
+        status=OrderStatus.PENDING.value,
+    )
+    service = SimpleNamespace(get_by_id=AsyncMock(return_value=order))
+    monkeypatch.setattr(orders_api, "OrderService", lambda _db: service)
+    current_user = _main_director(funeral_home_id=funeral_home_id)
+
+    with pytest.raises(ValidationError, match="paid orders"):
+        await orders_api.change_order_status(
+            order_id=order.id,
+            order_data=OrderStatusUpdate(status=OrderStatus.PROCESSING),
+            db=SimpleNamespace(commit=AsyncMock()),
+            current_user=current_user,
+        )

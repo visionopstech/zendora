@@ -28,27 +28,34 @@ from app.schemas.order import (
     OrderUpdate,
 )
 from app.schemas.vendor import VendorDashboardStats
-from app.services.director_scope import director_can_read_order, director_data_scope
+from app.services.director_scope import (
+    director_can_read_order,
+    director_data_scope,
+    is_main_director,
+)
 from app.services.email_service import EmailService, order_ready_for_status_email
 from app.services.order_service import OrderService
 from app.services.payment_service import reconcile_order_status
 
 router = APIRouter()
 
-# Statuses a vendor may move an order to, and the statuses an order must
-# currently have for a vendor to change it (i.e. it has been paid).
-VENDOR_ALLOWED_STATUSES = {
+# Statuses a vendor or main director may move an order to, and the statuses an
+# order must currently have for them to change it (i.e. it has been paid).
+FULFILLMENT_ALLOWED_STATUSES = {
     OrderStatus.PROCESSING,
     OrderStatus.SHIPPING,
     OrderStatus.COMPLETED,
     OrderStatus.CANCELED,
 }
-VENDOR_EDITABLE_CURRENT_STATUSES = {
+FULFILLMENT_EDITABLE_CURRENT_STATUSES = {
     OrderStatus.PAID,
     OrderStatus.PROCESSING,
     OrderStatus.SHIPPING,
     OrderStatus.COMPLETED,
 }
+# Backwards-compatible aliases used by older tests/imports.
+VENDOR_ALLOWED_STATUSES = FULFILLMENT_ALLOWED_STATUSES
+VENDOR_EDITABLE_CURRENT_STATUSES = FULFILLMENT_EDITABLE_CURRENT_STATUSES
 
 
 def _belongs_to_vendor(order_product: OrderProduct, vendor_id: Optional[UUID]) -> bool:
@@ -439,7 +446,7 @@ async def change_order_status(
     order_data: OrderStatusUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(
-        require_role(UserRole.SUPER_ADMIN, UserRole.VENDOR)
+        require_role(UserRole.SUPER_ADMIN, UserRole.VENDOR, UserRole.DIRECTOR)
     ),
 ):
     """
@@ -448,14 +455,16 @@ async def change_order_status(
     - SUPER_ADMIN: may set any order status.
     - VENDOR: may move paid orders containing their gifts through fulfillment
       statuses.
+    - Main DIRECTOR: may move paid orders in their funeral home through the
+      same fulfillment statuses (covers funeral-home-wide gifts with no vendor).
     """
     order_service = OrderService(db)
 
     if current_user.role == UserRole.VENDOR.value:
         if not current_user.vendor_id:
             raise PermissionDenied("Vendor user must be linked to a vendor entity")
-        if order_data.status not in VENDOR_ALLOWED_STATUSES:
-            allowed = ", ".join(sorted(s.value for s in VENDOR_ALLOWED_STATUSES))
+        if order_data.status not in FULFILLMENT_ALLOWED_STATUSES:
+            allowed = ", ".join(sorted(s.value for s in FULFILLMENT_ALLOWED_STATUSES))
             raise PermissionDenied(f"Vendors can only set the status to: {allowed}")
 
         existing = await order_service.get_by_id(order_id)
@@ -473,7 +482,34 @@ async def change_order_status(
                 detail="Order not found or does not contain your vendor's gifts",
             )
         if existing.status not in {
-            item.value for item in VENDOR_EDITABLE_CURRENT_STATUSES
+            item.value for item in FULFILLMENT_EDITABLE_CURRENT_STATUSES
+        }:
+            raise ValidationError(
+                "Only paid orders can be moved through fulfillment statuses"
+            )
+    elif current_user.role == UserRole.DIRECTOR.value:
+        if not is_main_director(current_user):
+            raise PermissionDenied(
+                "Only the main director can change order status"
+            )
+        if order_data.status not in FULFILLMENT_ALLOWED_STATUSES:
+            allowed = ", ".join(sorted(s.value for s in FULFILLMENT_ALLOWED_STATUSES))
+            raise PermissionDenied(
+                f"Directors can only set the status to: {allowed}"
+            )
+
+        existing = await order_service.get_by_id(order_id)
+        if not existing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Order not found",
+            )
+        if not director_can_read_order(current_user, existing):
+            raise PermissionDenied(
+                "You can only change status for orders in your funeral home"
+            )
+        if existing.status not in {
+            item.value for item in FULFILLMENT_EDITABLE_CURRENT_STATUSES
         }:
             raise ValidationError(
                 "Only paid orders can be moved through fulfillment statuses"
