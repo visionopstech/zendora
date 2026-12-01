@@ -2,9 +2,9 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
-from app.schemas.common import DeliveryAddress, FuneralHomeRef, UserRef
+from app.schemas.common import DeliveryAddress, EmailStr, FuneralHomeRef, UserRef
 
 
 class FamilyCreate(BaseModel):

@@ -1,8 +1,10 @@
 from uuid import UUID
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime
 from decimal import Decimal
+
+from app.schemas.common import EmailStr
 
 
 class VendorBase(BaseModel):

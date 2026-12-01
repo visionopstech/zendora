@@ -1,14 +1,35 @@
 from math import ceil
-from typing import Generic, List, Optional, Sequence, TypeVar
+from typing import Annotated, Generic, List, Optional, Sequence, TypeVar
 from uuid import UUID
 
+from email_validator import EmailNotValidError, validate_email
 from fastapi import Query
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, WithJsonSchema
 
 T = TypeVar("T")
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
+
+
+def _validate_email_address(value: str) -> str:
+    """Validate email syntax while allowing reserved/special-use domains (e.g. .test)."""
+    try:
+        result = validate_email(
+            value,
+            check_deliverability=False,
+            test_environment=True,
+        )
+    except EmailNotValidError as exc:
+        raise ValueError(str(exc)) from exc
+    return result.normalized
+
+
+EmailStr = Annotated[
+    str,
+    AfterValidator(_validate_email_address),
+    WithJsonSchema({"type": "string", "format": "email"}),
+]
 
 
 class DeliveryAddress(BaseModel):

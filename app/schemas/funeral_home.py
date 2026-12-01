@@ -3,9 +3,9 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
-from app.schemas.common import DeliveryAddress, UserRef
+from app.schemas.common import DeliveryAddress, EmailStr, UserRef
 
 
 class FuneralHomeBase(BaseModel):

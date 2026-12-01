@@ -1,11 +1,12 @@
 import enum
 from uuid import UUID
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from typing import Optional
 from decimal import Decimal
 from datetime import datetime
 
 from app.models.user import UserRole
+from app.schemas.common import EmailStr
 
 
 class RegistrableRole(str, enum.Enum):

@@ -1,11 +1,11 @@
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime
 from decimal import Decimal
 
 from app.models.order import OrderStatus
-from app.schemas.common import DeliveryAddress, FuneralHomeRef, GiftCollectionRef, UserRef
+from app.schemas.common import DeliveryAddress, EmailStr, FuneralHomeRef, GiftCollectionRef, UserRef
 
 
 class CheckoutRequest(BaseModel):
