@@ -6,7 +6,12 @@ from datetime import datetime
 from sqlalchemy.inspection import inspect as sa_inspect
 
 from app.models.gift_collection import GiftCollectionStatus, PreferredDeliveryLocation
-from app.schemas.common import DeliveryAddress, FuneralHomeRef, UserRef
+from app.schemas.common import (
+    DeliveryAddress,
+    DeliveryAddressResponse,
+    FuneralHomeRef,
+    UserRef,
+)
 from app.schemas.product import ProductImageResponse
 from app.schemas.settings import (
     CombinedSettingsResponse,
@@ -224,6 +229,7 @@ def _build_combined_settings(collection) -> CombinedSettingsResponse:
 class GiftCollectionResponse(GiftCollectionBase):
     """Schema for gift collection response."""
     id: UUID
+    delivery_address: Optional[DeliveryAddressResponse] = None
     family_admin_id: UUID
     director_id: Optional[UUID] = None
     funeral_home_id: Optional[UUID] = None

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import DeliveryAddress, EmailStr, UserRef
+from app.schemas.common import DeliveryAddress, DeliveryAddressResponse, EmailStr, UserRef
 
 
 class FuneralHomeBase(BaseModel):
@@ -64,6 +64,7 @@ class FuneralHomeResponse(FuneralHomeBase):
     """Funeral home response."""
 
     id: UUID
+    address: Optional[DeliveryAddressResponse] = None
     director_id: Optional[UUID] = None
     director: Optional[UserRef] = None
     directors: List[UserRef] = Field(default_factory=list)

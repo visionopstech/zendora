@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.inspection import inspect as sa_inspect
 
 from app.models.default_gift_collection import DefaultCollectionScope
-from app.schemas.common import DeliveryAddress
+from app.schemas.common import DeliveryAddress, DeliveryAddressResponse
 from app.schemas.product import ProductImageResponse
 
 
@@ -97,6 +97,7 @@ class DefaultGiftCollectionResponse(DefaultGiftCollectionBase):
     """Default gift collection response schema."""
 
     id: UUID
+    delivery_address: Optional[DeliveryAddressResponse] = None
     owner_scope: DefaultCollectionScope
     owner_user_id: Optional[UUID] = None
     funeral_home_id: Optional[UUID] = None

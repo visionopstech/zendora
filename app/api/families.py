@@ -8,7 +8,13 @@ from app.core.database import get_db
 from app.core.exceptions import ConflictError, NotFoundException, PermissionDenied
 from app.dependencies.auth import get_current_user, require_super_admin_or_director
 from app.models.user import User, UserRole
-from app.schemas.common import DeliveryAddress, FuneralHomeRef, PaginatedResponse, PaginationParams, UserRef
+from app.schemas.common import (
+    DeliveryAddressResponse,
+    FuneralHomeRef,
+    PaginatedResponse,
+    PaginationParams,
+    UserRef,
+)
 from app.schemas.family import FamilyCreate, FamilyResponse, FamilyUpdate
 from app.services.director_scope import director_can_read_family, director_data_scope
 from app.services.family_service import FamilyService
@@ -87,7 +93,7 @@ def _build_response(family: User, stats: dict) -> FamilyResponse:
     """Serialize a family admin together with its funeral home, director and stats."""
     address = None
     if family.address:
-        address = DeliveryAddress.model_validate(family.address)
+        address = DeliveryAddressResponse.model_validate(family.address)
     return FamilyResponse(
         id=family.id,
         email=family.email,

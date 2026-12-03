@@ -102,6 +102,26 @@ def family_create_payload(**kwargs) -> FamilyCreate:
     )
 
 
+def test_family_response_accepts_partial_foveo_address():
+    family = make_user(
+        UserRole.FAMILY_ADMIN,
+        address={
+            "street": None,
+            "city": None,
+            "state": None,
+            "zip_code": "78701",
+            "country": None,
+        },
+    )
+
+    response = families_api._build_response(family, {})
+
+    assert response.address is not None
+    assert response.address.street is None
+    assert response.address.zip_code == "78701"
+    assert response.address.country is None
+
+
 def test_main_director_scope_uses_funeral_home():
     home_id = uuid4()
     director = make_user(UserRole.DIRECTOR, funeral_home_id=home_id, is_main=True)

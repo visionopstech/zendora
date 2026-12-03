@@ -43,6 +43,17 @@ class DeliveryAddress(BaseModel):
     additional_info: Optional[str] = None
 
 
+class DeliveryAddressResponse(BaseModel):
+    """Persisted address, which may be incomplete when imported from Foveo."""
+
+    street: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    zip_code: Optional[str] = None
+    country: Optional[str] = None
+    additional_info: Optional[str] = None
+
+
 class PaginatedResponse(BaseModel, Generic[T]):
     """Envelope returned by every paginated list endpoint."""
 

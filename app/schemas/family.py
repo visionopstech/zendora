@@ -4,7 +4,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import DeliveryAddress, EmailStr, FuneralHomeRef, UserRef
+from app.schemas.common import (
+    DeliveryAddress,
+    DeliveryAddressResponse,
+    EmailStr,
+    FuneralHomeRef,
+    UserRef,
+)
 
 
 class FamilyCreate(BaseModel):
@@ -47,7 +53,7 @@ class FamilyResponse(BaseModel):
     last_name: Optional[str] = None
     deceased_first_name: Optional[str] = None
     deceased_last_name: Optional[str] = None
-    address: Optional[DeliveryAddress] = None
+    address: Optional[DeliveryAddressResponse] = None
     is_active: bool
     created_at: datetime
     funeral_home: Optional[FuneralHomeRef] = None
