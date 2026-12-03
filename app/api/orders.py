@@ -99,6 +99,7 @@ def _build_response(order: Order, vendor_id: Optional[UUID] = None) -> OrderResp
     """Serialize an order with its gifts and enriched context blocks."""
     return OrderResponse(
         id=order.id,
+        tracking_code=order.tracking_code,
         visitor_id=order.visitor_id,
         gift_collection_id=order.gift_collection_id,
         family_admin_id=order.family_admin_id,
@@ -427,6 +428,7 @@ async def send_order_status_email(
     )
     return OrderStatusEmailResponse(
         order_id=order.id,
+        tracking_code=order.tracking_code,
         status=order.status,
         sent_count=sum(1 for item in deliveries if item.sent),
         recipients=[

@@ -95,6 +95,7 @@ async def initiate_checkout(
 
         return CheckoutResponse(
             order_id=order.id,
+            tracking_code=order.tracking_code,
             checkout_url=checkout_session.url,
             total_amount=order.total_amount,
         )

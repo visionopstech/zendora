@@ -259,6 +259,7 @@ def _status_order():
     )
     return SimpleNamespace(
         id=uuid4(),
+        tracking_code=1000,
         status=OrderStatus.REFUNDED.value,
         total_amount=Decimal("20.00"),
         currency="USD",
@@ -404,6 +405,7 @@ async def test_send_order_status_email_vendor_sends_for_own_order():
     assert email_service.notify_order_status_changed.await_args.args[1] is vendor
     assert email_service.notify_order_status_changed.await_args.kwargs["note"] == "Shipped"
     assert result.sent_count == 1
+    assert result.tracking_code == 1000
     assert result.status == OrderStatus.REFUNDED
     assert result.recipients[1].sent is False
 

@@ -44,6 +44,7 @@ def make_order(**kwargs):
     order_id = kwargs.get("id", uuid4())
     return SimpleNamespace(
         id=order_id,
+        tracking_code=kwargs.get("tracking_code", 1000),
         visitor_id=kwargs.get("visitor_id", uuid4()),
         gift_collection_id=kwargs.get("gift_collection_id", uuid4()),
         family_admin_id=kwargs.get("family_admin_id", uuid4()),
@@ -156,6 +157,7 @@ async def test_status_endpoint_uses_transition_service_and_returns_history(monke
     )
     db.commit.assert_awaited_once()
     assert response.status == OrderStatus.PROCESSING
+    assert response.tracking_code == 1000
     assert response.status_history[0].changed_at == changed_at
 
 

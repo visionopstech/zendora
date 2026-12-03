@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
-from sqlalchemy import String, DateTime, ForeignKey, Numeric, Integer, JSON, Index
+from sqlalchemy import String, DateTime, ForeignKey, Numeric, Integer, JSON, Index, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from typing import Optional, List
 
@@ -31,6 +31,12 @@ class Order(Base):
         primary_key=True,
         default=uuid.uuid4,
         server_default="gen_random_uuid()"
+    )
+    tracking_code: Mapped[int] = mapped_column(
+        Integer,
+        server_default=text("nextval('order_tracking_code_seq'::regclass)"),
+        nullable=False,
+        unique=True,
     )
     
     # Relationships
@@ -134,7 +140,10 @@ class Order(Base):
     )
     
     def __repr__(self) -> str:
-        return f"<Order(id={self.id}, status={self.status}, total={self.total_amount})>"
+        return (
+            f"<Order(id={self.id}, tracking_code={self.tracking_code}, "
+            f"status={self.status}, total={self.total_amount})>"
+        )
 
 
 class OrderStatusHistory(Base):

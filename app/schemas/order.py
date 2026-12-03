@@ -19,6 +19,7 @@ class CheckoutRequest(BaseModel):
 class CheckoutResponse(BaseModel):
     """Schema for checkout response."""
     order_id: UUID
+    tracking_code: int
     checkout_url: str
     total_amount: Decimal
 
@@ -47,6 +48,7 @@ class OrderStatusHistoryResponse(BaseModel):
 class OrderResponse(BaseModel):
     """Schema for order response."""
     id: UUID
+    tracking_code: int
     visitor_id: UUID
     gift_collection_id: UUID
     family_admin_id: UUID
@@ -105,6 +107,7 @@ class OrderStatusEmailRecipient(BaseModel):
 class OrderStatusEmailResponse(BaseModel):
     """Result of a manual order status email send."""
     order_id: UUID
+    tracking_code: int
     status: OrderStatus
     sent_count: int
     recipients: List[OrderStatusEmailRecipient] = Field(default_factory=list)
