@@ -54,6 +54,28 @@ class DirectorStatisticsService:
             "orders_count": orders_count,
         }
 
+        commission_query = (
+            select(func.coalesce(func.sum(OrderCommission.director_profit_amount), 0))
+            .select_from(OrderCommission)
+            .join(Order, Order.id == OrderCommission.order_id)
+            .where(Order.status.in_(FINANCIAL_ORDER_STATUSES))
+        )
+        if scope.is_main and scope.funeral_home_id:
+            commission_query = commission_query.join(
+                User, User.id == OrderCommission.director_id
+            ).where(
+                User.role == UserRole.DIRECTOR.value,
+                User.funeral_home_id == scope.funeral_home_id,
+            )
+        else:
+            commission_query = commission_query.where(
+                OrderCommission.director_id == director.id
+            )
+
+        commission_result = await self.db.execute(commission_query)
+        total_commissions = Decimal(str(commission_result.scalar() or 0))
+        statistics["total_commissions"] = total_commissions.quantize(Decimal("0.01"))
+
         if not scope.is_main or not scope.funeral_home_id:
             return statistics
 
@@ -68,19 +90,9 @@ class DirectorStatisticsService:
         )
         sales = Decimal(str(sales_result.scalar() or 0))
 
-        commission_query = (
-            select(func.coalesce(func.sum(OrderCommission.director_profit_amount), 0))
-            .select_from(OrderCommission)
-            .join(Order, Order.id == OrderCommission.order_id)
-            .where(*financial_order_filters)
-        )
-        commission_result = await self.db.execute(commission_query)
-        total_commissions = Decimal(str(commission_result.scalar() or 0))
-
         return {
             **statistics,
             "sales": sales.quantize(Decimal("0.01")),
-            "total_commissions": total_commissions.quantize(Decimal("0.01")),
         }
 
     async def _count(self, model, filters) -> int:

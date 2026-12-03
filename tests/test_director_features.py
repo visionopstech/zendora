@@ -797,8 +797,8 @@ async def test_main_director_statistics_include_home_financials_for_active_order
                 SimpleNamespace(scalar=lambda: 4),
                 SimpleNamespace(scalar=lambda: 2),
                 SimpleNamespace(scalar=lambda: 7),
-                SimpleNamespace(scalar=lambda: Decimal("120.50")),
                 SimpleNamespace(scalar=lambda: Decimal("18.00")),
+                SimpleNamespace(scalar=lambda: Decimal("120.50")),
             ]
         )
     )
@@ -814,14 +814,23 @@ async def test_main_director_statistics_include_home_financials_for_active_order
     }
     assert db.execute.await_count == 5
 
-    for call in db.execute.await_args_list[3:]:
-        params = call.args[0].compile().params
-        assert home_id in params.values()
-        assert list(FINANCIAL_ORDER_STATUSES) in params.values()
+    commission_query = db.execute.await_args_list[3].args[0]
+    commission_sql = str(commission_query)
+    commission_params = commission_query.compile().params
+    assert "JOIN users" in commission_sql
+    assert "users.funeral_home_id" in commission_sql
+    assert "order_commissions.director_id" in commission_sql
+    assert home_id in commission_params.values()
+    assert UserRole.DIRECTOR.value in commission_params.values()
+    assert list(FINANCIAL_ORDER_STATUSES) in commission_params.values()
+
+    sales_params = db.execute.await_args_list[4].args[0].compile().params
+    assert home_id in sales_params.values()
+    assert list(FINANCIAL_ORDER_STATUSES) in sales_params.values()
 
 
 @pytest.mark.asyncio
-async def test_standard_director_statistics_only_include_own_counts():
+async def test_standard_director_statistics_include_only_own_commission():
     home_id = uuid4()
     director = make_user(
         UserRole.DIRECTOR,
@@ -834,6 +843,7 @@ async def test_standard_director_statistics_only_include_own_counts():
                 SimpleNamespace(scalar=lambda: 3),
                 SimpleNamespace(scalar=lambda: 1),
                 SimpleNamespace(scalar=lambda: 5),
+                SimpleNamespace(scalar=lambda: Decimal("7.50")),
             ]
         )
     )
@@ -844,8 +854,18 @@ async def test_standard_director_statistics_only_include_own_counts():
         "total_gift_collections": 3,
         "total_families_enrolled": 1,
         "orders_count": 5,
+        "total_commissions": Decimal("7.50"),
     }
-    assert db.execute.await_count == 3
+    assert db.execute.await_count == 4
+
+    commission_query = db.execute.await_args_list[3].args[0]
+    commission_sql = str(commission_query)
+    commission_params = commission_query.compile().params
+    assert "JOIN users" not in commission_sql
+    assert "order_commissions.director_id" in commission_sql
+    assert director.id in commission_params.values()
+    assert home_id not in commission_params.values()
+    assert list(FINANCIAL_ORDER_STATUSES) in commission_params.values()
 
 
 @pytest.mark.asyncio
@@ -873,7 +893,7 @@ async def test_director_statistics_endpoint(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_director_statistics_endpoint_omits_financials_for_standard_director(
+async def test_director_statistics_endpoint_returns_personal_commission_for_standard_director(
     monkeypatch,
 ):
     db = SimpleNamespace()
@@ -887,6 +907,7 @@ async def test_director_statistics_endpoint_omits_financials_for_standard_direct
         "total_gift_collections": 3,
         "total_families_enrolled": 1,
         "orders_count": 5,
+        "total_commissions": Decimal("7.50"),
     }
     service = SimpleNamespace(get_statistics=AsyncMock(return_value=stats))
     monkeypatch.setattr(directors_api, "DirectorStatisticsService", lambda _: service)
@@ -896,6 +917,7 @@ async def test_director_statistics_endpoint_omits_financials_for_standard_direct
     )
 
     assert response.model_dump(exclude_none=True) == stats
+    assert response.sales is None
     route = next(
         route
         for route in directors_api.router.routes

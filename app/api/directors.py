@@ -57,8 +57,8 @@ async def get_director_statistics(
     """
     Director dashboard statistics.
 
-    Main directors see funeral-home totals, sales, and commissions. Other
-    directors see only their own family, collection, and order counts.
+    Main directors see funeral-home totals, sales, and aggregate commissions.
+    Other directors see their own counts and personal commission.
     """
     service = DirectorStatisticsService(db)
     return DirectorStatisticsResponse.model_validate(
