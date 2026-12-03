@@ -2,6 +2,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from decimal import Decimal
+from html.parser import HTMLParser
 from typing import Any, List
 from uuid import UUID
 
@@ -54,6 +55,81 @@ def normalize_product_images(images: Any) -> List[str]:
     return urls
 
 
+class _HTMLToTextParser(HTMLParser):
+    """Extract readable plain text from rich-text HTML."""
+
+    BLOCK_TAGS = {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "br",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "figcaption",
+        "figure",
+        "footer",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "li",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "tbody",
+        "td",
+        "tfoot",
+        "th",
+        "thead",
+        "tr",
+        "ul",
+    }
+    IGNORED_TAGS = {"script", "style"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: List[str] = []
+        self.ignored_tag_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.IGNORED_TAGS:
+            self.ignored_tag_depth += 1
+        elif not self.ignored_tag_depth and tag in self.BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.IGNORED_TAGS:
+            self.ignored_tag_depth = max(0, self.ignored_tag_depth - 1)
+        elif not self.ignored_tag_depth and tag in self.BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if not self.ignored_tag_depth:
+            self.parts.append(data)
+
+
+def html_to_plain_text(value: str | None) -> str:
+    """Strip HTML, decode entities, and normalize whitespace."""
+    if not value:
+        return ""
+
+    parser = _HTMLToTextParser()
+    parser.feed(value)
+    parser.close()
+    return " ".join("".join(parser.parts).split())
+
+
 class StripeService:
     """Service for Stripe payment operations."""
 
@@ -71,7 +147,7 @@ class StripeService:
                         "currency": "usd",
                         "product_data": {
                             "name": product.name,
-                            "description": product.description or "",
+                            "description": html_to_plain_text(product.description),
                             "images": normalize_product_images(product.images),
                         },
                         "unit_amount": price_to_cents(product.price),

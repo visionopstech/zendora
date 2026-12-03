@@ -26,6 +26,7 @@ from app.services.payment_service import (
 from app.services.stripe_service import (
     CheckoutSessionResult,
     StripeService,
+    html_to_plain_text,
     normalize_product_images,
     price_to_cents,
 )
@@ -68,6 +69,20 @@ def test_normalize_product_images_gallery_objects():
     ]
 
 
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("<p>alaki</p>", "alaki"),
+        ("<p>A <strong>nice</strong> gift<br>today</p>", "A nice gift today"),
+        ("<p>Tom &amp; Jerry &#169;</p>", "Tom & Jerry ©"),
+        ("<style>p { color: red; }</style><p>Visible</p>", "Visible"),
+        (None, ""),
+    ],
+)
+def test_html_to_plain_text(description, expected):
+    assert html_to_plain_text(description) == expected
+
+
 def test_session_amount_matches_order():
     order = SimpleNamespace(id=uuid4(), total_amount=Decimal("45.50"))
     assert session_amount_matches_order(order, {"amount_total": 4550}) is True
@@ -108,7 +123,7 @@ async def test_create_checkout_session_returns_id_and_url():
     product = SimpleNamespace(
         id=uuid4(),
         name="Gift",
-        description="A nice gift",
+        description="<p>A nice &amp; thoughtful <strong>gift</strong></p>",
         price=Decimal("25.00"),
         images=["https://cdn.example.com/gift.jpg"],
     )
@@ -138,6 +153,10 @@ async def test_create_checkout_session_returns_id_and_url():
     assert call_kwargs["metadata"] == {"order_id": str(order_id)}
     assert call_kwargs["payment_intent_data"] == {"metadata": {"order_id": str(order_id)}}
     assert call_kwargs["line_items"][0]["price_data"]["unit_amount"] == 2500
+    assert (
+        call_kwargs["line_items"][0]["price_data"]["product_data"]["description"]
+        == "A nice & thoughtful gift"
+    )
 
 
 @pytest.mark.asyncio
