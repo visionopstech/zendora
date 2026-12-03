@@ -112,7 +112,11 @@ class FuneralHomeService:
         query = select(FuneralHome).options(*self._home_options())
         if filters:
             query = query.where(*filters)
-        query = query.order_by(FuneralHome.name).offset(offset).limit(limit)
+        query = (
+            query.order_by(FuneralHome.created_at.desc(), FuneralHome.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
 
         result = await self.db.execute(query)
         return list(result.scalars().all()), total

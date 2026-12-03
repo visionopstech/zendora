@@ -62,6 +62,38 @@ def make_funeral_home(**kwargs):
 
 
 @pytest.mark.asyncio
+async def test_list_funeral_homes_orders_newest_first():
+    homes = [
+        make_funeral_home(name="Newest Home"),
+        make_funeral_home(name="Older Home"),
+    ]
+    db = SimpleNamespace(
+        execute=AsyncMock(
+            side_effect=[
+                SimpleNamespace(scalar=lambda: len(homes)),
+                SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: homes)
+                ),
+            ]
+        )
+    )
+
+    result, total = await FuneralHomeService(db).list_funeral_homes(
+        offset=6,
+        limit=6,
+    )
+
+    page_query = db.execute.await_args_list[1].args[0]
+    compiled_query = str(page_query)
+    assert (
+        "ORDER BY funeral_homes.created_at DESC, funeral_homes.id DESC"
+        in compiled_query
+    )
+    assert result == homes
+    assert total == len(homes)
+
+
+@pytest.mark.asyncio
 async def test_add_director_rejects_non_director_role():
     funeral_home = make_funeral_home()
     family_admin = make_user(UserRole.FAMILY_ADMIN)
