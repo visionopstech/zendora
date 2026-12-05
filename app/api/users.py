@@ -264,6 +264,7 @@ async def update_user(
     
     - Can update email, first_name, last_name, role, is_active, director_id, funeral_home_id,
       vendor_id, deceased names and password
+    - For Foveo-linked users, only family admins who remain family admins can receive a new password
     - Email must be unique
     - FAMILY_ADMIN users may have no director_id; sending director_id null unassigns it
     """

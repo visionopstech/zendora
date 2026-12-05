@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
+from httpx import ASGITransport, AsyncClient
 from passlib.hash import django_pbkdf2_sha256
 from sqlalchemy.sql.elements import BinaryExpression, BindParameter, BooleanClauseList
 
@@ -141,6 +142,9 @@ class FakeSession:
                 home.id = uuid4()
 
     async def commit(self):
+        return None
+
+    async def refresh(self, _obj):
         return None
 
     async def execute(self, stmt):
@@ -712,13 +716,21 @@ async def test_password_change_allowed_for_linked_user():
 
 
 @pytest.mark.asyncio
-async def test_admin_password_update_blocked_for_linked_user():
+@pytest.mark.parametrize(
+    ("current_role", "requested_role"),
+    [
+        (UserRole.DIRECTOR, None),
+        (UserRole.DIRECTOR, UserRole.FAMILY_ADMIN),
+        (UserRole.FAMILY_ADMIN, UserRole.SUPER_ADMIN),
+    ],
+)
+async def test_admin_password_update_blocked_for_other_linked_roles(current_role, requested_role):
     user = SimpleNamespace(
         id=uuid4(),
         email="director@acme.com",
         password_hash=DJANGO_HASH,
         foveo_user_id=10,
-        role=UserRole.DIRECTOR.value,
+        role=current_role.value,
         is_active=True,
         director_id=None,
         funeral_home_id=None,
@@ -735,7 +747,120 @@ async def test_admin_password_update_blocked_for_linked_user():
     service = UserManagementService(db)
     service.get_by_id = AsyncMock(return_value=user)
     with pytest.raises(PermissionDenied, match=FOVEO_PASSWORD_MANAGED_MESSAGE):
-        await service.update(user_id=user.id, password="new-password")
+        await service.update(user_id=user.id, password="new-password", role=requested_role)
+    assert user.role == current_role.value
+    assert user.password_hash == DJANGO_HASH
+    db.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("actor_type", "target_type", "password", "expected_status"),
+    [
+        ("super_admin", "family", "new-password", 204),
+        ("main_director", "family", "new-password", 204),
+        ("assigned_director", "family", "new-password", 204),
+        ("other_director", "family", "new-password", 403),
+        ("outside_main_director", "family", "new-password", 403),
+        ("unassigned_director", "family", "new-password", 403),
+        ("family", "family", "new-password", 403),
+        ("super_admin", "director", "new-password", 404),
+        ("super_admin", "missing", "new-password", 404),
+        ("super_admin", "family", "short", 422),
+    ],
+)
+async def test_family_password_endpoint_scope(
+    monkeypatch, actor_type, target_type, password, expected_status
+):
+    from app.core.database import get_db
+    from app.dependencies.auth import get_current_user
+    from app.main import app
+
+    sync = _service()
+    await sync.sync(
+        _payload(
+            family=_family_block(),
+            stream_director=_director_block(foveo_user_id=11, email="stream@acme.com"),
+        )
+    )
+    main, assigned, family = (
+        next(u for u in sync.db.users if u.foveo_user_id == foveo_id)
+        for foveo_id in (10, 11, 12)
+    )
+    main.funeral_home = sync.db.funeral_homes[0]
+    assert family.director_id == assigned.id
+    outside_home_id = uuid4()
+    outside_main_id = uuid4()
+    actors = {
+        "super_admin": SimpleNamespace(role=UserRole.SUPER_ADMIN.value),
+        "main_director": main,
+        "assigned_director": assigned,
+        "other_director": SimpleNamespace(
+            id=uuid4(), role=UserRole.DIRECTOR.value, funeral_home_id=main.funeral_home_id
+        ),
+        "outside_main_director": SimpleNamespace(
+            id=outside_main_id,
+            role=UserRole.DIRECTOR.value,
+            funeral_home_id=outside_home_id,
+            funeral_home=SimpleNamespace(director_id=outside_main_id),
+        ),
+        "unassigned_director": SimpleNamespace(
+            id=assigned.id, role=UserRole.DIRECTOR.value, funeral_home_id=None
+        ),
+        "family": family,
+    }
+
+    async def override_db():
+        return sync.db
+
+    async def override_current_user():
+        return actors[actor_type]
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, override_current_user)
+    target_id = {"family": family.id, "director": main.id, "missing": uuid4()}[target_type]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.patch(
+            f"/api/families/{target_id}/password", json={"new_password": password}
+        )
+
+    assert response.status_code == expected_status
+    assert main.password_hash == DJANGO_HASH
+    if expected_status == 204:
+        assert response.content == b""
+        assert verify_password(password, family.password_hash)
+        assert not verify_password("foveo-password", family.password_hash)
+    else:
+        assert family.password_hash == DJANGO_HASH
+
+
+@pytest.mark.asyncio
+async def test_admin_password_update_for_linked_family_survives_sync():
+    sync = _service()
+    await sync.sync(_payload(family=_family_block()))
+    family = next(u for u in sync.db.users if u.foveo_user_id == 12)
+    service = UserManagementService(sync.db)
+
+    await service.update(user_id=family.id, password="managed-zendora-password")
+    local_hash = family.password_hash
+
+    sync_result = await sync.sync(
+        _payload(
+            event=FoveoEventType.USER_UPDATED,
+            foveo_stream_id=None,
+            funeral_home=None,
+            main_director=None,
+            family=_family_block(
+                first_name="Updated in Foveo",
+                password_hash=django_pbkdf2_sha256.hash("changed-in-foveo"),
+            ),
+        )
+    )
+
+    assert sync_result.family.status == FoveoEntityStatus.UPDATED
+    assert family.foveo_user_id == 12
+    assert family.password_hash == local_hash
+    assert verify_password("managed-zendora-password", family.password_hash)
 
 
 @pytest.mark.asyncio

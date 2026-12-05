@@ -44,6 +44,12 @@ class FamilyUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
+class FamilyPasswordUpdate(BaseModel):
+    """New Zendora password set by an authorized family manager."""
+
+    new_password: str = Field(..., min_length=8)
+
+
 class FamilyResponse(BaseModel):
     """A family admin enriched with funeral home and collection context."""
 

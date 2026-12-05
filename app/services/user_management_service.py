@@ -230,7 +230,14 @@ class UserManagementService:
         
         if not user:
             raise NotFoundException("User not found")
-        
+
+        # A Foveo-linked user can receive an admin-set password only as a family admin.
+        if password and is_foveo_linked(user) and (
+            user.role != UserRole.FAMILY_ADMIN.value
+            or role not in (None, UserRole.FAMILY_ADMIN)
+        ):
+            raise PermissionDenied(FOVEO_PASSWORD_MANAGED_MESSAGE)
+
         if email and email != user.email:
             existing_user = await self.get_by_email(email)
             if existing_user:
@@ -281,8 +288,6 @@ class UserManagementService:
             user.vendor_id = vendor_id
         
         if password:
-            if is_foveo_linked(user):
-                raise PermissionDenied(FOVEO_PASSWORD_MANAGED_MESSAGE)
             user.password_hash = hash_password(password)
         
         await self.db.flush()

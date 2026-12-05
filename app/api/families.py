@@ -15,7 +15,7 @@ from app.schemas.common import (
     PaginationParams,
     UserRef,
 )
-from app.schemas.family import FamilyCreate, FamilyResponse, FamilyUpdate
+from app.schemas.family import FamilyCreate, FamilyPasswordUpdate, FamilyResponse, FamilyUpdate
 from app.services.director_scope import director_can_read_family, director_data_scope
 from app.services.family_service import FamilyService
 from app.services.funeral_home_service import FuneralHomeService
@@ -165,6 +165,26 @@ async def create_family(
     family = await service.get_by_id(family.id)
     stats = await service.get_collection_stats([family.id])
     return _build_response(family, stats.get(family.id, {}))
+
+
+@router.patch("/{family_admin_id}/password", status_code=status.HTTP_204_NO_CONTENT)
+async def update_family_password(
+    family_admin_id: UUID,
+    payload: FamilyPasswordUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_super_admin_or_director),
+) -> None:
+    """Set a family's Zendora password within the caller's family-management scope."""
+    family = await FamilyService(db).get_by_id(family_admin_id)
+    if not family:
+        raise NotFoundException("Family not found")
+
+    if current_user.role == UserRole.DIRECTOR.value and not current_user.funeral_home_id:
+        raise PermissionDenied("Director is not assigned to a funeral home")
+    _assert_can_access_family(current_user, family, action="update")
+
+    await UserService(db).update_password(family.id, payload.new_password)
+    await db.commit()
 
 
 @router.get("", response_model=PaginatedResponse[FamilyResponse])
