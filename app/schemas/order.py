@@ -81,6 +81,14 @@ class OrderResponse(BaseModel):
         from_attributes = True
 
 
+class OrderListItemResponse(OrderResponse):
+    """Order list item with contact details for the assigned director."""
+
+    director: Optional[UserRef] = Field(
+        None, description="Current director of the order's gift collection, if assigned."
+    )
+
+
 class OrderUpdate(BaseModel):
     """Schema for non-status order updates."""
 

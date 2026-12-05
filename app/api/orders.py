@@ -18,6 +18,7 @@ from app.schemas.common import (
     UserRef,
 )
 from app.schemas.order import (
+    OrderListItemResponse,
     OrderProductResponse,
     OrderResponse,
     OrderStatusEmailRecipient,
@@ -180,7 +181,7 @@ async def get_vendor_dashboard(
     )
 
 
-@router.get("", response_model=PaginatedResponse[OrderResponse])
+@router.get("", response_model=PaginatedResponse[OrderListItemResponse])
 async def list_orders(
     order_status: Optional[OrderStatus] = Query(
         None, alias="status", description="Filter by order status"
@@ -204,6 +205,8 @@ async def list_orders(
 ):
     """
     List orders, scoped by role.
+
+    Each item includes the gift collection's assigned director, if any.
     
     - SUPER_ADMIN: all orders, filterable by funeral home, family admin and director
     - DIRECTOR: only their own funeral home's orders
@@ -272,11 +275,12 @@ async def list_orders(
     )
     items = []
     for order in orders:
-        response = _build_response(order, vendor_id)
+        director = order.gift_collection.director if order.gift_collection else None
+        response = OrderListItemResponse.model_validate(_build_response(order, vendor_id))
+        if director is not None:
+            response.director = UserRef.model_validate(director)
         if vendor_id is not None:
-            response = await _attach_vendor_context(
-                order_service, response, vendor_id
-            )
+            await _attach_vendor_context(order_service, response, vendor_id)
         items.append(response)
 
     return PaginatedResponse.build(
