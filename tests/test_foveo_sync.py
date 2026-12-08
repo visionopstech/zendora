@@ -19,6 +19,7 @@ os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 
 from app.api.integrations_foveo import require_foveo_sync_secret, sync_foveo
+from app.core.config import settings
 from app.core.exceptions import PermissionDenied
 from app.core.security import hash_password, verify_password
 from app.models.foveo_sync_event import FoveoSyncEvent
@@ -940,6 +941,9 @@ async def test_stream_creates_collection_from_default_with_title_slug():
 
     assert result.collection.status == FoveoEntityStatus.CREATED
     assert result.collection.public_slug == "jordan-river"
+    page = f"{settings.frontend_url.rstrip('/')}/w/jordan-river"
+    assert result.collection.preview_link == page
+    assert result.collection.embed_url == page
     collection = service.db.collections[0]
     stream = next(u for u in service.db.users if u.foveo_user_id == 11)
     family = next(u for u in service.db.users if u.foveo_user_id == 12)
@@ -1206,6 +1210,9 @@ async def test_no_default_collection_skips_collection_but_keeps_users():
     assert result.family.status == FoveoEntityStatus.CREATED
     assert result.collection.status == FoveoEntityStatus.SKIPPED
     assert result.collection.id is None
+    assert result.collection.public_slug is None
+    assert result.collection.preview_link is None
+    assert result.collection.embed_url is None
     assert service.db.collections == []
 
 

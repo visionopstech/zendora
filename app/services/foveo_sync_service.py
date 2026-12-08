@@ -739,6 +739,13 @@ def _title_from_deceased_name(
     return "-".join(parts)
 
 
+def _collection_page_url(public_slug: Optional[str]) -> Optional[str]:
+    """Absolute public page for a slug. Preview and embed both use this page."""
+    if not public_slug:
+        return None
+    return f"{settings.frontend_url.rstrip('/')}/w/{public_slug}"
+
+
 def _collection_result(
     status: FoveoEntityStatus,
     *,
@@ -746,8 +753,14 @@ def _collection_result(
     public_slug: Optional[str] = None,
     detail: Optional[str] = None,
 ) -> FoveoCollectionResult:
+    page = _collection_page_url(public_slug)
     return FoveoCollectionResult(
-        status=status, id=id, public_slug=public_slug, detail=detail
+        status=status,
+        id=id,
+        public_slug=public_slug,
+        preview_link=page,
+        embed_url=page,
+        detail=detail,
     )
 
 

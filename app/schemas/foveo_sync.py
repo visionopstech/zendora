@@ -108,6 +108,8 @@ class FoveoCollectionResult(FoveoSyncEntityResult):
     """Outcome for the gift collection of a stream."""
 
     public_slug: Optional[str] = None
+    preview_link: Optional[str] = None
+    embed_url: Optional[str] = None
 
 
 class FoveoSyncResponse(BaseModel):
