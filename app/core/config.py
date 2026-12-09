@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     # Foveo sync (disabled when the shared secret is unset)
     foveo_sync_secret: Optional[str] = None
     foveo_placeholder_email_domains: list[str] = ["foveo.org"]
+
+    # Google Geocoding (used only by Celery workers for Foveo addresses)
+    google_geocoding_api_key: Optional[str] = None
+    google_geocoding_default_country: str = "CA"
+    google_geocoding_timeout_seconds: float = 10.0
     
     # Frontend
     frontend_url: str = "https://localhost:3000"

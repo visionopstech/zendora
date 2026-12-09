@@ -8,8 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import ValidationError
-from app.schemas.foveo_sync import FoveoSyncRequest, FoveoSyncResponse
+from app.schemas.foveo_sync import (
+    FoveoEntityStatus,
+    FoveoSyncRequest,
+    FoveoSyncResponse,
+)
 from app.services.foveo_sync_service import FoveoSyncService
+from app.tasks.geocoding_tasks import enrich_foveo_address
 
 router = APIRouter()
 _bearer = HTTPBearer(auto_error=False)
@@ -47,9 +52,44 @@ async def sync_foveo(
     try:
         result = await service.sync(payload)
         await db.commit()
+        _enqueue_address_enrichment(payload, result)
         return result
     except ValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=exc.message,
         ) from exc
+
+
+def _enqueue_address_enrichment(
+    payload: FoveoSyncRequest, result: FoveoSyncResponse
+) -> None:
+    """Queue Google lookups after the Foveo database transaction commits."""
+    if not settings.google_geocoding_api_key:
+        return
+
+    candidates = (
+        ("funeral_home", payload.funeral_home, result.funeral_home),
+        ("family", payload.family, result.family),
+    )
+    for entity_type, block, entity_result in candidates:
+        address = block.address if block is not None else None
+        if (
+            address is None
+            or not address.zip_code
+            or entity_result is None
+            or entity_result.id is None
+            or entity_result.status
+            not in {
+                FoveoEntityStatus.CREATED,
+                FoveoEntityStatus.UPDATED,
+                FoveoEntityStatus.UNCHANGED,
+            }
+        ):
+            continue
+        enrich_foveo_address.delay(
+            entity_type,
+            str(entity_result.id),
+            address.zip_code,
+            address.country or settings.google_geocoding_default_country,
+        )

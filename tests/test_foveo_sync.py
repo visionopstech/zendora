@@ -703,6 +703,58 @@ async def test_endpoint_replays_and_commits(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_endpoint_queues_postal_code_enrichment_after_sync(monkeypatch):
+    from app.api import integrations_foveo as foveo_api
+
+    monkeypatch.setattr(foveo_api.settings, "google_geocoding_api_key", "google-key")
+    monkeypatch.setattr(foveo_api.settings, "google_geocoding_default_country", "US")
+    queued = []
+    monkeypatch.setattr(
+        foveo_api.enrich_foveo_address,
+        "delay",
+        lambda *args: queued.append(args),
+    )
+
+    payload = _payload(
+        funeral_home=_home_block(address=FoveoAddress(zip_code="78701")),
+    )
+    result = await sync_foveo(payload, FakeSession())
+
+    assert queued == [
+        ("funeral_home", str(result.funeral_home.id), "78701", "US"),
+    ]
+
+
+def test_family_postal_code_enrichment_is_queued(monkeypatch):
+    from app.api import integrations_foveo as foveo_api
+    from app.schemas.foveo_sync import FoveoSyncEntityResult, FoveoSyncResponse
+
+    monkeypatch.setattr(foveo_api.settings, "google_geocoding_api_key", "google-key")
+    queued = []
+    monkeypatch.setattr(
+        foveo_api.enrich_foveo_address,
+        "delay",
+        lambda *args: queued.append(args),
+    )
+    family_id = uuid4()
+    payload = _payload(
+        family=_family_block(
+            address=FoveoAddress(zip_code="K1A 0B1", country="CA")
+        )
+    )
+    result = FoveoSyncResponse(
+        family=FoveoSyncEntityResult(
+            status=FoveoEntityStatus.CREATED,
+            id=family_id,
+        )
+    )
+
+    foveo_api._enqueue_address_enrichment(payload, result)
+
+    assert queued == [("family", str(family_id), "K1A 0B1", "CA")]
+
+
+@pytest.mark.asyncio
 async def test_password_change_allowed_for_linked_user():
     user = SimpleNamespace(
         id=uuid4(),
