@@ -86,6 +86,56 @@ async def test_draft_or_missing_collection_does_not_count_visits():
     db.commit.assert_not_awaited()
 
 
+async def fetch_public(collection):
+    with patch.object(wishlist_public, "GiftCollectionService") as service_cls:
+        service = service_cls.return_value
+        service.get_by_slug = AsyncMock(return_value=collection)
+        service.increment_visit_count = AsyncMock()
+        return await wishlist_public.get_public_gift_collection(
+            public_slug=collection.public_slug, db=AsyncMock()
+        )
+
+
+@pytest.mark.asyncio
+async def test_public_page_includes_funeral_home_branding_from_director_settings():
+    collection = make_collection()
+    collection.funeral_home = SimpleNamespace(name="Oak Grove", logo_url="https://fh/logo.png")
+    collection.director = SimpleNamespace(
+        director_settings=SimpleNamespace(
+            logo_url="https://director/logo.png",
+            primary_color="#112233",
+            secondary_color="#445566",
+        )
+    )
+
+    response = await fetch_public(collection)
+
+    assert response.funeral_home.name == "Oak Grove"
+    assert response.funeral_home.logo_url == "https://director/logo.png"
+    assert response.funeral_home.primary_color == "#112233"
+    assert response.funeral_home.secondary_color == "#445566"
+
+
+@pytest.mark.asyncio
+async def test_public_page_falls_back_to_funeral_home_logo_without_director_settings():
+    collection = make_collection()
+    collection.funeral_home = SimpleNamespace(name="Oak Grove", logo_url="https://fh/logo.png")
+    collection.director = SimpleNamespace(director_settings=None)
+
+    response = await fetch_public(collection)
+
+    assert response.funeral_home.name == "Oak Grove"
+    assert response.funeral_home.logo_url == "https://fh/logo.png"
+    assert response.funeral_home.primary_color is None
+    assert response.funeral_home.secondary_color is None
+
+
+@pytest.mark.asyncio
+async def test_public_page_without_funeral_home_has_no_branding():
+    response = await fetch_public(make_collection())
+    assert response.funeral_home is None
+
+
 def test_visit_count_exposed_in_authenticated_response():
     collection = make_collection(visit_count=42)
     response = GiftCollectionResponse.model_validate(collection)

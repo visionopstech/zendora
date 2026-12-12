@@ -9,6 +9,7 @@ from app.schemas.gift_collection import (
     GiftCollectionCustomization,
     GiftCollectionPublicResponse,
     GiftInCollection,
+    PublicFuneralHomeInfo,
 )
 from app.schemas.settings import CombinedSettingsResponse
 from app.services.gift_collection_service import GiftCollectionService
@@ -59,6 +60,7 @@ async def get_public_gift_collection(
         id=collection.id,
         title=collection.title,
         description=collection.description,
+        funeral_home=PublicFuneralHomeInfo.from_collection(collection),
         customization=customization,
         products=products,
         qr_code_url=f"/w/{public_slug}/qr-code",

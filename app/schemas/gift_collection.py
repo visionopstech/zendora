@@ -303,11 +303,41 @@ class GiftCollectionResponse(GiftCollectionBase):
         from_attributes = True
 
 
+class PublicFuneralHomeInfo(BaseModel):
+    """Funeral home branding shown on the public page.
+
+    Name comes from the funeral home; logo and colors come from the director's
+    settings, with the funeral home's own logo as a fallback.
+    """
+    name: str
+    logo_url: Optional[str] = None
+    primary_color: Optional[str] = None
+    secondary_color: Optional[str] = None
+
+    @classmethod
+    def from_collection(cls, collection) -> Optional["PublicFuneralHomeInfo"]:
+        funeral_home = collection.funeral_home
+        if funeral_home is None:
+            return None
+        director = collection.director
+        director_settings = director.director_settings if director is not None else None
+        return cls(
+            name=funeral_home.name,
+            logo_url=(
+                (director_settings.logo_url if director_settings else None)
+                or funeral_home.logo_url
+            ),
+            primary_color=director_settings.primary_color if director_settings else None,
+            secondary_color=director_settings.secondary_color if director_settings else None,
+        )
+
+
 class GiftCollectionPublicResponse(BaseModel):
     """Public gift collection response (no sensitive data)."""
     id: UUID
     title: Optional[str]
     description: Optional[str]
+    funeral_home: Optional[PublicFuneralHomeInfo] = None
     customization: GiftCollectionCustomization
     products: List[GiftInCollection]
     qr_code_url: Optional[str] = None
