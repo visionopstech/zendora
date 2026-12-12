@@ -219,6 +219,8 @@ app.include_router(banner_presets.router, prefix="/api/banner-presets", tags=["B
 app.include_router(admin.router, prefix="/admin", tags=["Admin - Vendors & Products"])
 app.include_router(wishlist_public.router, prefix="/w", tags=["Public Gift Collection"])
 app.include_router(checkout.router, prefix="/w", tags=["Checkout"])
+app.include_router(wishlist_public.router, prefix="/api/w", include_in_schema=False)
+app.include_router(checkout.router, prefix="/api/w", include_in_schema=False)
 app.include_router(webhooks.router, prefix="/webhooks", tags=["Webhooks"])
 app.include_router(tasks.router, prefix="/api", tags=["Background Tasks"])
 app.include_router(
