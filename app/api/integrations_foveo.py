@@ -1,3 +1,4 @@
+import logging
 from hmac import compare_digest
 from typing import Optional
 
@@ -18,6 +19,7 @@ from app.tasks.geocoding_tasks import enrich_foveo_address
 
 router = APIRouter()
 _bearer = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
 async def require_foveo_sync_secret(
@@ -87,9 +89,18 @@ def _enqueue_address_enrichment(
             }
         ):
             continue
-        enrich_foveo_address.delay(
-            entity_type,
-            str(entity_result.id),
-            address.zip_code,
-            address.country or settings.google_geocoding_default_country,
-        )
+        try:
+            enrich_foveo_address.delay(
+                entity_type,
+                str(entity_result.id),
+                address.zip_code,
+                address.country or settings.google_geocoding_default_country,
+            )
+        except Exception:
+            # Geocoding is optional and runs after the sync transaction commits.
+            # A broker or transport failure must not turn a successful sync into 500.
+            logger.exception(
+                "Failed to enqueue Foveo address enrichment for %s %s",
+                entity_type,
+                entity_result.id,
+            )

@@ -725,6 +725,25 @@ async def test_endpoint_queues_postal_code_enrichment_after_sync(monkeypatch):
     ]
 
 
+@pytest.mark.asyncio
+async def test_endpoint_succeeds_when_address_enrichment_cannot_be_queued(monkeypatch):
+    from app.api import integrations_foveo as foveo_api
+
+    monkeypatch.setattr(foveo_api.settings, "google_geocoding_api_key", "google-key")
+
+    def fail_to_queue(*_args):
+        raise RuntimeError("broker unavailable")
+
+    monkeypatch.setattr(foveo_api.enrich_foveo_address, "delay", fail_to_queue)
+
+    payload = _payload(
+        funeral_home=_home_block(address=FoveoAddress(zip_code="78701")),
+    )
+    result = await sync_foveo(payload, FakeSession())
+
+    assert result.funeral_home.status == FoveoEntityStatus.CREATED
+
+
 def test_family_postal_code_enrichment_is_queued(monkeypatch):
     from app.api import integrations_foveo as foveo_api
     from app.schemas.foveo_sync import FoveoSyncEntityResult, FoveoSyncResponse
