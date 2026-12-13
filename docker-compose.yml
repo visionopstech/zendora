@@ -60,7 +60,9 @@ services:
         condition: service_healthy
     volumes:
       - .:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    # --proxy-headers/--forwarded-allow-ips: the API sits behind Nginx (TLS). Without them uvicorn
+    # ignores X-Forwarded-Proto, so /admin (SQLAdmin) builds http:// URLs and breaks over HTTPS.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --proxy-headers --forwarded-allow-ips "*"
 
   celery_worker:
     build: .
