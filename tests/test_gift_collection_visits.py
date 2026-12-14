@@ -97,15 +97,16 @@ async def fetch_public(collection):
 
 
 @pytest.mark.asyncio
-async def test_public_page_includes_funeral_home_branding_from_director_settings():
+async def test_public_page_includes_funeral_home_branding():
     collection = make_collection()
-    collection.funeral_home = SimpleNamespace(name="Oak Grove", logo_url="https://fh/logo.png")
+    collection.funeral_home = SimpleNamespace(
+        name="Oak Grove",
+        logo_url="https://fh/logo.png",
+        primary_color="#112233",
+        secondary_color="#445566",
+    )
     collection.director = SimpleNamespace(
-        director_settings=SimpleNamespace(
-            logo_url="https://director/logo.png",
-            primary_color="#112233",
-            secondary_color="#445566",
-        )
+        director_settings=SimpleNamespace(logo_url="https://director/logo.png")
     )
 
     response = await fetch_public(collection)
@@ -119,15 +120,20 @@ async def test_public_page_includes_funeral_home_branding_from_director_settings
 @pytest.mark.asyncio
 async def test_public_page_falls_back_to_funeral_home_logo_without_director_settings():
     collection = make_collection()
-    collection.funeral_home = SimpleNamespace(name="Oak Grove", logo_url="https://fh/logo.png")
+    collection.funeral_home = SimpleNamespace(
+        name="Oak Grove",
+        logo_url="https://fh/logo.png",
+        primary_color="#4B2A3D",
+        secondary_color="#D5C9C0",
+    )
     collection.director = SimpleNamespace(director_settings=None)
 
     response = await fetch_public(collection)
 
     assert response.funeral_home.name == "Oak Grove"
     assert response.funeral_home.logo_url == "https://fh/logo.png"
-    assert response.funeral_home.primary_color is None
-    assert response.funeral_home.secondary_color is None
+    assert response.funeral_home.primary_color == "#4B2A3D"
+    assert response.funeral_home.secondary_color == "#D5C9C0"
 
 
 @pytest.mark.asyncio

@@ -25,8 +25,6 @@ class DirectorSettingsService:
         director_id: UUID,
         logo_url: Optional[str] = None,
         banner_image_url: Optional[str] = None,
-        primary_color: Optional[str] = None,
-        secondary_color: Optional[str] = None,
         custom_message: Optional[str] = None
     ) -> DirectorSettings:
         """Create new director settings."""
@@ -38,8 +36,6 @@ class DirectorSettingsService:
             director_id=director_id,
             logo_url=logo_url,
             banner_image_url=banner_image_url,
-            primary_color=primary_color,
-            secondary_color=secondary_color,
             custom_message=custom_message
         )
         
@@ -54,8 +50,6 @@ class DirectorSettingsService:
         director_id: UUID,
         logo_url: Optional[str] = None,
         banner_image_url: Optional[str] = None,
-        primary_color: Optional[str] = None,
-        secondary_color: Optional[str] = None,
         custom_message: Optional[str] = None
     ) -> DirectorSettings:
         """Update director settings."""
@@ -68,10 +62,6 @@ class DirectorSettingsService:
             settings.logo_url = logo_url
         if banner_image_url is not None:
             settings.banner_image_url = banner_image_url
-        if primary_color is not None:
-            settings.primary_color = primary_color
-        if secondary_color is not None:
-            settings.secondary_color = secondary_color
         if custom_message is not None:
             settings.custom_message = custom_message
         

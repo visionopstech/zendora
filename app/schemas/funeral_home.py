@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 from app.schemas.common import DeliveryAddress, DeliveryAddressResponse, EmailStr, UserRef
 
+HEX_COLOR_PATTERN = r"^#[0-9A-Fa-f]{6}$"
+
 
 class FuneralHomeBase(BaseModel):
     """Shared funeral home fields."""
@@ -17,6 +19,8 @@ class FuneralHomeBase(BaseModel):
     phone: Optional[str] = Field(None, max_length=50)
     address: Optional[DeliveryAddress] = None
     logo_url: Optional[str] = None
+    primary_color: Optional[str] = Field(None, pattern=HEX_COLOR_PATTERN)
+    secondary_color: Optional[str] = Field(None, pattern=HEX_COLOR_PATTERN)
 
 
 class FuneralHomeCreate(FuneralHomeBase):
@@ -43,6 +47,8 @@ class FuneralHomeUpdate(BaseModel):
     phone: Optional[str] = Field(None, max_length=50)
     address: Optional[DeliveryAddress] = None
     logo_url: Optional[str] = None
+    primary_color: Optional[str] = Field(None, pattern=HEX_COLOR_PATTERN)
+    secondary_color: Optional[str] = Field(None, pattern=HEX_COLOR_PATTERN)
     is_active: Optional[bool] = None
     profit_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
 
@@ -64,6 +70,8 @@ class FuneralHomeResponse(FuneralHomeBase):
     """Funeral home response."""
 
     id: UUID
+    primary_color: str
+    secondary_color: str
     address: Optional[DeliveryAddressResponse] = None
     director_id: Optional[UUID] = None
     director: Optional[UserRef] = None

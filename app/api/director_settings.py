@@ -44,8 +44,6 @@ async def create_director_settings(
             director_id=current_user.id,
             logo_url=settings_data.logo_url,
             banner_image_url=settings_data.banner_image_url,
-            primary_color=settings_data.primary_color,
-            secondary_color=settings_data.secondary_color,
             custom_message=settings_data.custom_message,
         )
         await db.commit()
@@ -68,8 +66,6 @@ async def update_director_settings(
             director_id=current_user.id,
             logo_url=settings_data.logo_url,
             banner_image_url=settings_data.banner_image_url,
-            primary_color=settings_data.primary_color,
-            secondary_color=settings_data.secondary_color,
             custom_message=settings_data.custom_message,
         )
         await db.commit()

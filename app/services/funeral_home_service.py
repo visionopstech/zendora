@@ -7,7 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import ConflictError, NotFoundException, PermissionDenied
-from app.models.funeral_home import FuneralHome
+from app.models.funeral_home import (
+    DEFAULT_PRIMARY_COLOR,
+    DEFAULT_SECONDARY_COLOR,
+    FuneralHome,
+)
 from app.models.gift_collection import GiftCollection
 from app.models.user import User, UserRole
 from app.services.director_scope import is_main_director
@@ -131,6 +135,8 @@ class FuneralHomeService:
         logo_url: Optional[str] = None,
         director_id: Optional[UUID] = None,
         profit_percentage: Optional[Decimal] = None,
+        primary_color: Optional[str] = None,
+        secondary_color: Optional[str] = None,
     ) -> FuneralHome:
         """Create a funeral home, optionally assigning a director immediately."""
         funeral_home = FuneralHome(
@@ -140,6 +146,8 @@ class FuneralHomeService:
             phone=phone,
             address=address,
             logo_url=logo_url,
+            primary_color=primary_color or DEFAULT_PRIMARY_COLOR,
+            secondary_color=secondary_color or DEFAULT_SECONDARY_COLOR,
             is_active=True,
             profit_percentage=(
                 normalize_profit_percentage(profit_percentage)
@@ -169,6 +177,8 @@ class FuneralHomeService:
         is_active: Optional[bool] = None,
         profit_percentage: Optional[Decimal] = None,
         profit_percentage_provided: bool = False,
+        primary_color: Optional[str] = None,
+        secondary_color: Optional[str] = None,
     ) -> FuneralHome:
         """Update funeral home details."""
         funeral_home = await self.get_by_id(funeral_home_id)
@@ -187,6 +197,10 @@ class FuneralHomeService:
             funeral_home.address = address
         if logo_url is not None:
             funeral_home.logo_url = logo_url
+        if primary_color is not None:
+            funeral_home.primary_color = primary_color
+        if secondary_color is not None:
+            funeral_home.secondary_color = secondary_color
         if is_active is not None:
             funeral_home.is_active = is_active
         if profit_percentage_provided:

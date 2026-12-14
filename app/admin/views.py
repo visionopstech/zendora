@@ -125,6 +125,7 @@ class FuneralHomeAdmin(ModelView, model=FuneralHome):
     form_columns = [
         FuneralHome.name, FuneralHome.description, FuneralHome.email,
         FuneralHome.phone, FuneralHome.address, FuneralHome.logo_url,
+        FuneralHome.primary_color, FuneralHome.secondary_color,
         FuneralHome.director, FuneralHome.profit_percentage, FuneralHome.is_active
     ]
 
@@ -152,6 +153,16 @@ class FuneralHomeAdmin(ModelView, model=FuneralHome):
             "label": "Address (JSON)",
             "description": 'JSON object, e.g., {"street": "123 Main St", "city": "NYC", ...}',
         },
+        "primary_color": {
+            "label": "Primary Color (Hex)",
+            "description": "Hex color code, e.g., #4B2A3D",
+            "validators": [validators.DataRequired(), validators.Regexp(r"^#[0-9A-Fa-f]{6}$")],
+        },
+        "secondary_color": {
+            "label": "Secondary Color (Hex)",
+            "description": "Hex color code, e.g., #D5C9C0",
+            "validators": [validators.DataRequired(), validators.Regexp(r"^#[0-9A-Fa-f]{6}$")],
+        },
     }
 
     column_labels = {
@@ -162,6 +173,8 @@ class FuneralHomeAdmin(ModelView, model=FuneralHome):
         FuneralHome.phone: "Phone",
         FuneralHome.address: "Address",
         FuneralHome.logo_url: "Logo URL",
+        FuneralHome.primary_color: "Primary Color",
+        FuneralHome.secondary_color: "Secondary Color",
         FuneralHome.director_id: "Director ID",
         FuneralHome.director: "Director",
         FuneralHome.foveo_funeral_home_id: "Foveo Funeral Home ID",

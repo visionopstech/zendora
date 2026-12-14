@@ -96,6 +96,8 @@ async def create_funeral_home(
             logo_url=funeral_home_data.logo_url,
             director_id=funeral_home_data.director_id,
             profit_percentage=funeral_home_data.profit_percentage,
+            primary_color=funeral_home_data.primary_color,
+            secondary_color=funeral_home_data.secondary_color,
         )
         await db.commit()
         funeral_home = await service.get_by_id(funeral_home.id)
@@ -257,6 +259,8 @@ async def update_funeral_home(
             is_active=is_active,
             profit_percentage=funeral_home_data.profit_percentage,
             profit_percentage_provided=profit_percentage_provided,
+            primary_color=funeral_home_data.primary_color,
+            secondary_color=funeral_home_data.secondary_color,
         )
         await db.commit()
         updated = await service.get_by_id(updated.id)

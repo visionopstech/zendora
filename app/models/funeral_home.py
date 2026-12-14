@@ -8,6 +8,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
+DEFAULT_PRIMARY_COLOR = "#4B2A3D"
+DEFAULT_SECONDARY_COLOR = "#D5C9C0"
+
 
 class FuneralHome(Base):
     """A funeral home acts as the workspace that scopes directors and families."""
@@ -26,6 +29,20 @@ class FuneralHome(Base):
     phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     address: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     logo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+    # Brand colors (hex) shown on the public pages of this funeral home.
+    primary_color: Mapped[str] = mapped_column(
+        String(7),
+        nullable=False,
+        default=DEFAULT_PRIMARY_COLOR,
+        server_default=DEFAULT_PRIMARY_COLOR,
+    )
+    secondary_color: Mapped[str] = mapped_column(
+        String(7),
+        nullable=False,
+        default=DEFAULT_SECONDARY_COLOR,
+        server_default=DEFAULT_SECONDARY_COLOR,
+    )
 
     # A funeral home has at most one director.
     director_id: Mapped[Optional[uuid.UUID]] = mapped_column(

@@ -306,8 +306,8 @@ class GiftCollectionResponse(GiftCollectionBase):
 class PublicFuneralHomeInfo(BaseModel):
     """Funeral home branding shown on the public page.
 
-    Name comes from the funeral home; logo and colors come from the director's
-    settings, with the funeral home's own logo as a fallback.
+    Name and colors come from the funeral home; the logo comes from the
+    director's settings, with the funeral home's own logo as a fallback.
     """
     name: str
     logo_url: Optional[str] = None
@@ -327,8 +327,8 @@ class PublicFuneralHomeInfo(BaseModel):
                 (director_settings.logo_url if director_settings else None)
                 or funeral_home.logo_url
             ),
-            primary_color=director_settings.primary_color if director_settings else None,
-            secondary_color=director_settings.secondary_color if director_settings else None,
+            primary_color=funeral_home.primary_color,
+            secondary_color=funeral_home.secondary_color,
         )
 
 

@@ -8,8 +8,6 @@ class DirectorSettingsBase(BaseModel):
     """Base schema for director settings."""
     logo_url: Optional[str] = None
     banner_image_url: Optional[str] = None
-    primary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
-    secondary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
     custom_message: Optional[str] = None
 
 
@@ -22,8 +20,6 @@ class DirectorSettingsUpdate(BaseModel):
     """Schema for updating director settings (all fields optional)."""
     logo_url: Optional[str] = None
     banner_image_url: Optional[str] = None
-    primary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
-    secondary_color: Optional[str] = Field(None, pattern=r'^#[0-9A-Fa-f]{6}$')
     custom_message: Optional[str] = None
 
 

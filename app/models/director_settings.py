@@ -31,10 +31,6 @@ class DirectorSettings(Base):
     logo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     banner_image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     
-    # Color fields
-    primary_color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)  # Hex color
-    secondary_color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)  # Hex color
-    
     # Text field
     custom_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     

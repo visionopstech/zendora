@@ -18,6 +18,7 @@ os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 
 from app.api import funeral_homes as funeral_homes_api
 from app.core.exceptions import ConflictError, PermissionDenied
+from app.models.funeral_home import DEFAULT_PRIMARY_COLOR, DEFAULT_SECONDARY_COLOR
 from app.models.user import UserRole
 from app.schemas.funeral_home import (
     AssignDirectorRequest,
@@ -51,6 +52,8 @@ def make_funeral_home(**kwargs):
         phone=kwargs.get("phone"),
         address=kwargs.get("address"),
         logo_url=kwargs.get("logo_url"),
+        primary_color=kwargs.get("primary_color", "#4B2A3D"),
+        secondary_color=kwargs.get("secondary_color", "#D5C9C0"),
         director_id=kwargs.get("director_id"),
         director=kwargs.get("director"),
         members=kwargs.get("members", []),
@@ -404,3 +407,54 @@ async def test_update_funeral_home_super_admin_sets_commission(monkeypatch):
     assert service.update.await_args.kwargs["profit_percentage"] == Decimal("25.00")
     assert service.update.await_args.kwargs["profit_percentage_provided"] is True
     assert response.profit_percentage == Decimal("25.00")
+
+
+@pytest.mark.asyncio
+async def test_update_funeral_home_director_can_set_colors(monkeypatch):
+    home = make_funeral_home()
+    updated = make_funeral_home(
+        id=home.id, primary_color="#112233", secondary_color="#445566"
+    )
+    db = SimpleNamespace(commit=AsyncMock())
+    service = SimpleNamespace(
+        get_by_id=AsyncMock(side_effect=[home, updated]),
+        update=AsyncMock(return_value=updated),
+        list_directors=AsyncMock(return_value=[]),
+        count_families=AsyncMock(return_value=0),
+    )
+    monkeypatch.setattr(funeral_homes_api, "FuneralHomeService", lambda _: service)
+
+    response = await funeral_homes_api.update_funeral_home(
+        funeral_home_id=home.id,
+        funeral_home_data=FuneralHomeUpdate(
+            primary_color="#112233", secondary_color="#445566"
+        ),
+        db=db,
+        current_user=make_user(UserRole.DIRECTOR, funeral_home_id=home.id),
+    )
+
+    assert service.update.await_args.kwargs["primary_color"] == "#112233"
+    assert service.update.await_args.kwargs["secondary_color"] == "#445566"
+    assert response.primary_color == "#112233"
+    assert response.secondary_color == "#445566"
+
+
+def test_funeral_home_colors_must_be_hex():
+    with pytest.raises(ValueError):
+        FuneralHomeUpdate(primary_color="red")
+    with pytest.raises(ValueError):
+        FuneralHomeCreate(name="Chapel", secondary_color="#12345")
+
+
+@pytest.mark.asyncio
+async def test_service_create_uses_default_colors_when_omitted():
+    db = SimpleNamespace(add=lambda _: None, flush=AsyncMock(), refresh=AsyncMock())
+    created = {}
+    db.add = lambda obj: created.setdefault("home", obj)
+    service = FuneralHomeService(db)
+    service.get_by_id = AsyncMock(return_value=make_funeral_home())
+
+    await service.create(name="Chapel")
+
+    assert created["home"].primary_color == DEFAULT_PRIMARY_COLOR
+    assert created["home"].secondary_color == DEFAULT_SECONDARY_COLOR
