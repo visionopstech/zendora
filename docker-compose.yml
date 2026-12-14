@@ -52,7 +52,7 @@ services:
       GOOGLE_GEOCODING_API_KEY: ${GOOGLE_GEOCODING_API_KEY:-}
       GOOGLE_GEOCODING_DEFAULT_COUNTRY: ${GOOGLE_GEOCODING_DEFAULT_COUNTRY:-CA}
       GOOGLE_GEOCODING_TIMEOUT_SECONDS: ${GOOGLE_GEOCODING_TIMEOUT_SECONDS:-10}
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3039}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
     depends_on:
       db:
         condition: service_healthy
@@ -85,7 +85,7 @@ services:
       GOOGLE_GEOCODING_API_KEY: ${GOOGLE_GEOCODING_API_KEY:-}
       GOOGLE_GEOCODING_DEFAULT_COUNTRY: ${GOOGLE_GEOCODING_DEFAULT_COUNTRY:-CA}
       GOOGLE_GEOCODING_TIMEOUT_SECONDS: ${GOOGLE_GEOCODING_TIMEOUT_SECONDS:-10}
-      FRONTEND_URL: http://localhost:3000
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
     depends_on:
       db:
         condition: service_healthy
@@ -113,7 +113,7 @@ services:
       SES_FROM_NAME: Zendora
       THIRD_PARTY_AUTH_URL: ${THIRD_PARTY_AUTH_URL:-https://partner.com/verify}
       THIRD_PARTY_AUTH_TOKEN: ${THIRD_PARTY_AUTH_TOKEN:-}
-      FRONTEND_URL: http://localhost:3000
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
     depends_on:
       db:
         condition: service_healthy
