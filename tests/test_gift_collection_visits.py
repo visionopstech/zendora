@@ -33,17 +33,41 @@ def make_collection(**kwargs):
         title="Memorial collection",
         description=None,
         logo_url=None,
-        header_image_url=None,
+        header_image_url=kwargs.get("header_image_url"),
         primary_color=None,
         secondary_color=None,
         delivery_address=None,
         created_at=datetime.utcnow(),
         published_at=datetime.utcnow(),
         products=[],
-        settings=None,
+        settings=kwargs.get("settings"),
         family_admin=None,
         funeral_home=None,
         director=None,
+    )
+
+
+def make_collection_settings(**kwargs):
+    collection_id = kwargs.get("gift_collection_id", uuid4())
+    return SimpleNamespace(
+        id=kwargs.get("id", uuid4()),
+        gift_collection_id=collection_id,
+        banner_image_url=kwargs.get("banner_image_url"),
+        custom_message=kwargs.get("custom_message"),
+        created_at=kwargs.get("created_at", datetime.utcnow()),
+        updated_at=kwargs.get("updated_at"),
+    )
+
+
+def make_director_settings(**kwargs):
+    return SimpleNamespace(
+        id=kwargs.get("id", uuid4()),
+        director_id=kwargs.get("director_id", uuid4()),
+        logo_url=kwargs.get("logo_url"),
+        banner_image_url=kwargs.get("banner_image_url"),
+        custom_message=kwargs.get("custom_message"),
+        created_at=kwargs.get("created_at", datetime.utcnow()),
+        updated_at=kwargs.get("updated_at"),
     )
 
 
@@ -106,7 +130,7 @@ async def test_public_page_includes_funeral_home_branding():
         secondary_color="#445566",
     )
     collection.director = SimpleNamespace(
-        director_settings=SimpleNamespace(logo_url="https://director/logo.png")
+        director_settings=make_director_settings(logo_url="https://director/logo.png")
     )
 
     response = await fetch_public(collection)
@@ -146,3 +170,42 @@ def test_visit_count_exposed_in_authenticated_response():
     collection = make_collection(visit_count=42)
     response = GiftCollectionResponse.model_validate(collection)
     assert response.visit_count == 42
+
+
+@pytest.mark.asyncio
+async def test_public_page_returns_selected_collection_banner():
+    collection = make_collection()
+    collection.settings = make_collection_settings(
+        gift_collection_id=collection.id,
+        banner_image_url="https://cdn.example/selected-banner.jpg",
+    )
+
+    response = await fetch_public(collection)
+
+    assert response.settings.gift_collection is not None
+    assert (
+        response.settings.gift_collection.banner_image_url
+        == "https://cdn.example/selected-banner.jpg"
+    )
+    assert response.customization.header_image_url is None
+
+
+@pytest.mark.asyncio
+async def test_public_page_without_banner_returns_empty_settings():
+    response = await fetch_public(make_collection())
+
+    assert response.settings.gift_collection is None
+    assert response.customization.header_image_url is None
+
+
+def test_authenticated_collection_response_includes_selected_banner():
+    collection = make_collection()
+    collection.settings = make_collection_settings(
+        gift_collection_id=collection.id,
+        banner_image_url="/uploads/custom-banner.jpg",
+    )
+
+    response = GiftCollectionResponse.model_validate(collection)
+
+    assert response.settings.gift_collection is not None
+    assert response.settings.gift_collection.banner_image_url == "/uploads/custom-banner.jpg"

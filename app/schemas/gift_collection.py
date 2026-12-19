@@ -202,22 +202,32 @@ class GiftInCollection(BaseModel):
         from_attributes = True
 
 
-def _build_combined_settings(collection) -> CombinedSettingsResponse:
+def _unloaded_attrs(obj) -> set:
+    """Return unloaded ORM attributes, or an empty set for plain test objects."""
+    try:
+        return set(sa_inspect(obj).unloaded)
+    except Exception:
+        return set()
+
+
+def build_combined_settings(collection) -> CombinedSettingsResponse:
     """Collect director-level and collection-level settings without lazy loading."""
 
     director_settings = None
     collection_settings = None
+    unloaded = _unloaded_attrs(collection)
 
-    state = sa_inspect(collection)
-
-    if 'director' not in state.unloaded and getattr(collection, 'director', None):
-        director_state = sa_inspect(collection.director)
-        if 'director_settings' not in director_state.unloaded and collection.director.director_settings:
+    if 'director' not in unloaded and getattr(collection, 'director', None):
+        director = collection.director
+        if (
+            'director_settings' not in _unloaded_attrs(director)
+            and getattr(director, 'director_settings', None)
+        ):
             director_settings = DirectorSettingsResponse.model_validate(
-                collection.director.director_settings
+                director.director_settings
             )
 
-    if 'settings' not in state.unloaded and getattr(collection, 'settings', None):
+    if 'settings' not in unloaded and getattr(collection, 'settings', None):
         collection_settings = GiftCollectionSettingsResponse.model_validate(collection.settings)
 
     return CombinedSettingsResponse(
@@ -282,7 +292,7 @@ class GiftCollectionResponse(GiftCollectionBase):
                 for key in data.__dict__
                 if not key.startswith('_')
             }
-            result['settings'] = CombinedSettingsResponse(director=None, gift_collection=None)
+            result['settings'] = build_combined_settings(data)
             if getattr(data, 'family_admin', None):
                 result['family_admin'] = UserRef.model_validate(data.family_admin)
             if getattr(data, 'funeral_home', None):
@@ -290,7 +300,7 @@ class GiftCollectionResponse(GiftCollectionBase):
             return result
         
         result = {key: getattr(data, key) for key in data.__dict__ if not key.startswith('_')}
-        result['settings'] = _build_combined_settings(data)
+        result['settings'] = build_combined_settings(data)
         
         if 'family_admin' not in state.unloaded and getattr(data, 'family_admin', None):
             result['family_admin'] = UserRef.model_validate(data.family_admin)

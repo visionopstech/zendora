@@ -10,8 +10,8 @@ from app.schemas.gift_collection import (
     GiftCollectionPublicResponse,
     GiftInCollection,
     PublicFuneralHomeInfo,
+    build_combined_settings,
 )
-from app.schemas.settings import CombinedSettingsResponse
 from app.services.gift_collection_service import GiftCollectionService
 from app.services.qr_service import QRCodeService
 
@@ -64,7 +64,7 @@ async def get_public_gift_collection(
         customization=customization,
         products=products,
         qr_code_url=f"/w/{public_slug}/qr-code",
-        settings=CombinedSettingsResponse(director=None, gift_collection=None),
+        settings=build_combined_settings(collection),
     )
 
 
