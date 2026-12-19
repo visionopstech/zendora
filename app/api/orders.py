@@ -96,6 +96,11 @@ def _order_products(
     ]
 
 
+def _include_list_director(current_user: User) -> bool:
+    """Regular directors only see their own orders, so director details stay hidden."""
+    return current_user.role != UserRole.DIRECTOR.value or is_main_director(current_user)
+
+
 def _build_response(order: Order, vendor_id: Optional[UUID] = None) -> OrderResponse:
     """Serialize an order with its gifts and enriched context blocks."""
     return OrderResponse(
@@ -206,10 +211,12 @@ async def list_orders(
     """
     List orders, scoped by role.
 
-    Each item includes the gift collection's assigned director, if any.
+    Each item includes the gift collection's assigned director, if any,
+    except for regular (non-main) directors, who do not receive director details.
     
     - SUPER_ADMIN: all orders, filterable by funeral home, family admin and director
-    - DIRECTOR: only their own funeral home's orders
+    - DIRECTOR: main directors see their funeral home's orders; other directors
+      see only orders on collections assigned to them
     - FAMILY_ADMIN: only orders on their own collections
     - VISITOR: only their own orders
     - VENDOR: only orders containing their gifts, enriched with vendor totals.
@@ -273,11 +280,12 @@ async def list_orders(
         if current_user.role == UserRole.VENDOR.value and current_user.vendor_id
         else None
     )
+    include_director = _include_list_director(current_user)
     items = []
     for order in orders:
         director = order.gift_collection.director if order.gift_collection else None
         response = OrderListItemResponse.model_validate(_build_response(order, vendor_id))
-        if director is not None:
+        if include_director and director is not None:
             response.director = UserRef.model_validate(director)
         if vendor_id is not None:
             await _attach_vendor_context(order_service, response, vendor_id)
