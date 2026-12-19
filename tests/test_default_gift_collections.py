@@ -18,7 +18,12 @@ os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 from app.api import default_gift_collections as default_collections_api
 from app.api import gift_collections as gift_collections_api
 from app.models.default_gift_collection import DefaultCollectionScope
-from app.models.gift_collection import GiftCollectionStatus, PreferredDeliveryLocation
+from app.models.gift_collection import (
+    GiftCollectionStatus,
+    PreferredDeliveryLocation,
+    default_preferred_delivery_location,
+    has_complete_family_address,
+)
 from app.models.user import UserRole
 from app.schemas.default_gift_collection import (
     DefaultGiftCollectionCreate,
@@ -944,6 +949,76 @@ async def test_gift_collection_service_can_clear_preferred_delivery_location():
     )
 
     assert collection.preferred_delivery_location is None
+
+
+def test_complete_family_address_requires_street_city_state_and_zip():
+    assert has_complete_family_address(
+        {
+            "street": "1 Family Way",
+            "city": "Austin",
+            "state": "TX",
+            "zip_code": "78701",
+        }
+    )
+    assert not has_complete_family_address({"zip_code": "78701", "country": "USA"})
+    assert not has_complete_family_address(None)
+    assert default_preferred_delivery_location(
+        {
+            "street": "1 Family Way",
+            "city": "Austin",
+            "state": "TX",
+            "zip_code": "78701",
+        }
+    ) == PreferredDeliveryLocation.SELF.value
+    assert (
+        default_preferred_delivery_location(None)
+        == PreferredDeliveryLocation.FUNERAL_HOME.value
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_defaults_preferred_delivery_location_from_family_address():
+    family_id = uuid4()
+    family = SimpleNamespace(
+        id=family_id,
+        address={
+            "street": "1 Family Way",
+            "city": "Austin",
+            "state": "TX",
+            "zip_code": "78701",
+            "country": "USA",
+        },
+    )
+    db = SimpleNamespace(
+        get=AsyncMock(return_value=family),
+        add=lambda _collection: None,
+        flush=AsyncMock(),
+        refresh=AsyncMock(),
+    )
+    service = GiftCollectionService(db)
+    service._assert_slug_available = AsyncMock()
+
+    with_address = await service.create(
+        family_admin_id=family_id, public_slug="with-address"
+    )
+    assert with_address.preferred_delivery_location == PreferredDeliveryLocation.SELF.value
+
+    family.address = None
+    without_address = await service.create(
+        family_admin_id=family_id, public_slug="without-address"
+    )
+    assert (
+        without_address.preferred_delivery_location
+        == PreferredDeliveryLocation.FUNERAL_HOME.value
+    )
+
+    explicit = await service.create(
+        family_admin_id=family_id,
+        public_slug="explicit-preference",
+        preferred_delivery_location=PreferredDeliveryLocation.SELF.value,
+    )
+    assert explicit.preferred_delivery_location == PreferredDeliveryLocation.SELF.value
+    db.get.assert_awaited()
 
 
 @pytest.mark.asyncio

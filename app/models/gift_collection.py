@@ -30,6 +30,23 @@ class PreferredDeliveryLocation(str, enum.Enum):
     FUNERAL_HOME = "funeral_home"
 
 
+_COMPLETE_ADDRESS_FIELDS = ("street", "city", "state", "zip_code")
+
+
+def has_complete_family_address(address) -> bool:
+    """True when a stored family address can be used for home delivery."""
+    if not isinstance(address, dict):
+        return False
+    return all(str(address.get(field) or "").strip() for field in _COMPLETE_ADDRESS_FIELDS)
+
+
+def default_preferred_delivery_location(address) -> str:
+    """Home delivery when the family has a complete address, otherwise the funeral home."""
+    if has_complete_family_address(address):
+        return PreferredDeliveryLocation.SELF.value
+    return PreferredDeliveryLocation.FUNERAL_HOME.value
+
+
 class GiftCollection(Base):
     """A gift collection owned by a family, hosted by a funeral home."""
     

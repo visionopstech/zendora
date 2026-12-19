@@ -11,6 +11,7 @@ from app.models.gift_collection import (
     GiftCollection,
     GiftCollectionProduct,
     GiftCollectionStatus,
+    default_preferred_delivery_location,
 )
 from app.models.funeral_home import FuneralHome
 from app.models.product import Product
@@ -307,6 +308,12 @@ class GiftCollectionService:
         if director_id:
             await self._assert_director_collection_limit(director_id)
         await self._assert_slug_available(public_slug)
+
+        if preferred_delivery_location is None:
+            family = await self.db.get(User, family_admin_id)
+            preferred_delivery_location = default_preferred_delivery_location(
+                getattr(family, "address", None) if family else None
+            )
         
         collection = GiftCollection(
             family_admin_id=family_admin_id,
