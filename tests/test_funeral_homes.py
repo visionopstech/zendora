@@ -17,7 +17,7 @@ os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 
 from app.api import funeral_homes as funeral_homes_api
-from app.core.exceptions import ConflictError, PermissionDenied
+from app.core.exceptions import ConflictError, PermissionDenied, ValidationError
 from app.models.funeral_home import DEFAULT_PRIMARY_COLOR, DEFAULT_SECONDARY_COLOR
 from app.models.user import UserRole
 from app.schemas.funeral_home import (
@@ -458,3 +458,134 @@ async def test_service_create_uses_default_colors_when_omitted():
 
     assert created["home"].primary_color == DEFAULT_PRIMARY_COLOR
     assert created["home"].secondary_color == DEFAULT_SECONDARY_COLOR
+
+
+def test_funeral_home_create_requires_email_when_password_is_set():
+    with pytest.raises(ValueError):
+        FuneralHomeCreate(name="Chapel", password="password1")
+
+
+def test_funeral_home_create_rejects_password_and_director_id():
+    with pytest.raises(ValueError):
+        FuneralHomeCreate(
+            name="Chapel",
+            email="admin@example.com",
+            password="password1",
+            director_id=uuid4(),
+        )
+
+
+def test_funeral_home_create_accepts_reserved_local_email():
+    payload = FuneralHomeCreate(
+        name="Chapel",
+        email="test@mail.local",
+        password="password1",
+    )
+    assert payload.email == "test@mail.local"
+
+
+@pytest.mark.asyncio
+async def test_create_funeral_home_provisions_director_when_password_provided(monkeypatch):
+    db = SimpleNamespace(commit=AsyncMock())
+    director = make_user(UserRole.DIRECTOR, email="admin@example.com")
+    created = make_funeral_home(
+        email="admin@example.com",
+        director_id=director.id,
+        director=director,
+    )
+    service = SimpleNamespace(
+        create=AsyncMock(return_value=created),
+        get_by_id=AsyncMock(return_value=created),
+        list_directors=AsyncMock(return_value=[director]),
+        count_families=AsyncMock(return_value=0),
+    )
+    current_user = make_user(UserRole.SUPER_ADMIN)
+
+    monkeypatch.setattr(funeral_homes_api, "FuneralHomeService", lambda _: service)
+
+    response = await funeral_homes_api.create_funeral_home(
+        funeral_home_data=FuneralHomeCreate(
+            name="Riverside Chapel",
+            email="admin@example.com",
+            phone="+1 555 330 1000",
+            password="password1",
+        ),
+        db=db,
+        current_user=current_user,
+    )
+
+    assert service.create.await_args.kwargs["password"] == "password1"
+    assert service.create.await_args.kwargs["email"] == "admin@example.com"
+    assert service.create.await_args.kwargs["phone"] == "+1 555 330 1000"
+    assert response.director_id == director.id
+    assert len(response.directors) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_funeral_home_duplicate_director_email_maps_conflict(monkeypatch):
+    db = SimpleNamespace(commit=AsyncMock())
+    current_user = make_user(UserRole.SUPER_ADMIN)
+    service = SimpleNamespace(
+        create=AsyncMock(side_effect=ConflictError("User with this email already exists"))
+    )
+    monkeypatch.setattr(funeral_homes_api, "FuneralHomeService", lambda _: service)
+
+    with pytest.raises(HTTPException) as exc:
+        await funeral_homes_api.create_funeral_home(
+            funeral_home_data=FuneralHomeCreate(
+                name="Riverside Chapel",
+                email="admin@example.com",
+                password="password1",
+            ),
+            db=db,
+            current_user=current_user,
+        )
+
+    assert exc.value.status_code == 409
+    assert "already exists" in str(exc.value.detail).lower()
+
+
+@pytest.mark.asyncio
+async def test_service_create_provisions_and_assigns_director(monkeypatch):
+    db = SimpleNamespace(add=lambda _: None, flush=AsyncMock(), refresh=AsyncMock())
+    created = {}
+    db.add = lambda obj: created.setdefault("home", obj)
+    director = make_user(UserRole.DIRECTOR, email="admin@example.com")
+
+    class FakeUserManagementService:
+        def __init__(self, _db):
+            pass
+
+        async def create(self, **kwargs):
+            created["user_kwargs"] = kwargs
+            return director
+
+    monkeypatch.setattr(
+        "app.services.funeral_home_service.UserManagementService",
+        FakeUserManagementService,
+    )
+
+    service = FuneralHomeService(db)
+    service.get_by_id = AsyncMock(return_value=make_funeral_home(director_id=director.id))
+    service.add_director = AsyncMock()
+
+    await service.create(
+        name="Chapel",
+        email="admin@example.com",
+        phone="+1 555 330 1000",
+        password="password1",
+    )
+
+    assert created["user_kwargs"]["email"] == "admin@example.com"
+    assert created["user_kwargs"]["password"] == "password1"
+    assert created["user_kwargs"]["role"] == UserRole.DIRECTOR
+    service.add_director.assert_awaited_once()
+    assert service.add_director.await_args.args[1] == director.id
+    assert service.add_director.await_args.kwargs["is_main"] is True
+
+
+@pytest.mark.asyncio
+async def test_service_create_requires_email_when_password_is_set():
+    service = FuneralHomeService(AsyncMock())
+    with pytest.raises(ValidationError):
+        await service.create(name="Chapel", password="password1")

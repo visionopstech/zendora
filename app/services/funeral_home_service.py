@@ -6,7 +6,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.exceptions import ConflictError, NotFoundException, PermissionDenied
+from app.core.exceptions import ConflictError, NotFoundException, PermissionDenied, ValidationError
 from app.models.funeral_home import (
     DEFAULT_PRIMARY_COLOR,
     DEFAULT_SECONDARY_COLOR,
@@ -16,6 +16,7 @@ from app.models.gift_collection import GiftCollection
 from app.models.user import User, UserRole
 from app.services.director_scope import is_main_director
 from app.services.financial_service import normalize_profit_percentage
+from app.services.user_management_service import UserManagementService
 
 
 class FuneralHomeService:
@@ -134,11 +135,24 @@ class FuneralHomeService:
         address: Optional[dict] = None,
         logo_url: Optional[str] = None,
         director_id: Optional[UUID] = None,
+        password: Optional[str] = None,
         profit_percentage: Optional[Decimal] = None,
         primary_color: Optional[str] = None,
         secondary_color: Optional[str] = None,
     ) -> FuneralHome:
-        """Create a funeral home, optionally assigning a director immediately."""
+        """Create a funeral home, optionally provisioning and assigning a director."""
+        if password:
+            if director_id:
+                raise ValidationError("Provide either password or director_id, not both")
+            if not email:
+                raise ValidationError("Email is required to create the director account")
+            director = await UserManagementService(self.db).create(
+                email=email,
+                password=password,
+                role=UserRole.DIRECTOR,
+            )
+            director_id = director.id
+
         funeral_home = FuneralHome(
             name=name,
             description=description,

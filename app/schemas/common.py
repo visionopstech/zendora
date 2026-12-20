@@ -11,18 +11,53 @@ T = TypeVar("T")
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 
+# RFC 6761/6762 special-use names that email_validator rejects even when
+# test_environment=True (that flag only exempts the .test TLD).
+_RESERVED_EMAIL_TLDS = {"arpa", "invalid", "local", "localhost", "onion"}
+
 
 def _validate_email_address(value: str) -> str:
-    """Validate email syntax while allowing reserved/special-use domains (e.g. .test)."""
+    """Validate email syntax while allowing reserved/special-use domains used in local and test setups."""
+    candidate = value.strip()
     try:
         result = validate_email(
-            value,
+            candidate,
             check_deliverability=False,
             test_environment=True,
         )
     except EmailNotValidError as exc:
+        reserved = _validate_reserved_email_address(candidate, exc)
+        if reserved is not None:
+            return reserved
         raise ValueError(str(exc)) from exc
     return result.normalized
+
+
+def _validate_reserved_email_address(value: str, original_error: EmailNotValidError) -> Optional[str]:
+    """Accept syntactically valid addresses whose domain uses a reserved TLD such as .local."""
+    if "special-use or reserved name" not in str(original_error):
+        return None
+    if "@" not in value:
+        return None
+
+    local_part, domain = value.rsplit("@", 1)
+    if "." not in domain:
+        return None
+
+    stem, tld = domain.rsplit(".", 1)
+    if tld.lower() not in _RESERVED_EMAIL_TLDS or not stem:
+        return None
+
+    try:
+        validated = validate_email(
+            f"{local_part}@{stem}.com",
+            check_deliverability=False,
+        )
+    except EmailNotValidError:
+        return None
+
+    normalized_local = validated.normalized.rsplit("@", 1)[0]
+    return f"{normalized_local}@{domain.strip().lower()}"
 
 
 EmailStr = Annotated[

@@ -83,7 +83,7 @@ async def create_funeral_home(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_super_admin),
 ):
-    """Create a funeral home (SUPER_ADMIN only), optionally assigning a director."""
+    """Create a funeral home (SUPER_ADMIN only), optionally provisioning its director."""
     service = FuneralHomeService(db)
 
     try:
@@ -95,6 +95,7 @@ async def create_funeral_home(
             address=funeral_home_data.address.model_dump() if funeral_home_data.address else None,
             logo_url=funeral_home_data.logo_url,
             director_id=funeral_home_data.director_id,
+            password=funeral_home_data.password,
             profit_percentage=funeral_home_data.profit_percentage,
             primary_color=funeral_home_data.primary_color,
             secondary_color=funeral_home_data.secondary_color,

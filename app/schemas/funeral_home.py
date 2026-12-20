@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.common import DeliveryAddress, DeliveryAddressResponse, EmailStr, UserRef
 
@@ -28,7 +28,15 @@ class FuneralHomeCreate(FuneralHomeBase):
 
     director_id: Optional[UUID] = Field(
         None,
-        description="Optionally assign a DIRECTOR user at creation time",
+        description="Optionally assign an existing DIRECTOR user at creation time",
+    )
+    password: Optional[str] = Field(
+        None,
+        min_length=8,
+        description=(
+            "When set, create a DIRECTOR account from the funeral home email, "
+            "phone, and this password, then assign that director as the main contact"
+        ),
     )
     profit_percentage: Optional[Decimal] = Field(
         None,
@@ -36,6 +44,14 @@ class FuneralHomeCreate(FuneralHomeBase):
         le=100,
         description="Director commission rate for this funeral home (SUPER_ADMIN only)",
     )
+
+    @model_validator(mode="after")
+    def validate_director_provisioning(self):
+        if self.password and self.director_id:
+            raise ValueError("Provide either password or director_id, not both")
+        if self.password and not self.email:
+            raise ValueError("Email is required to create the director account")
+        return self
 
 
 class FuneralHomeUpdate(BaseModel):
