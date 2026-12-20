@@ -118,6 +118,18 @@ async def _sync_orders_with_stripe(db: AsyncSession, orders: list[Order]) -> boo
     return changed
 
 
+def _status_history_entries(order: Order) -> list[OrderStatusHistoryResponse]:
+    """Serialize timeline rows, dropping consecutive duplicate statuses."""
+    entries: list[OrderStatusHistoryResponse] = []
+    previous_status = None
+    for item in getattr(order, "status_history", []) or []:
+        if item.status == previous_status:
+            continue
+        entries.append(OrderStatusHistoryResponse.model_validate(item))
+        previous_status = item.status
+    return entries
+
+
 def _build_response(order: Order, vendor_id: Optional[UUID] = None) -> OrderResponse:
     """Serialize an order with its gifts and enriched context blocks."""
     return OrderResponse(
@@ -134,10 +146,7 @@ def _build_response(order: Order, vendor_id: Optional[UUID] = None) -> OrderResp
         paid_at=order.paid_at,
         delivery_address=order.delivery_address or None,
         products=_order_products(order, vendor_id),
-        status_history=[
-            OrderStatusHistoryResponse.model_validate(item)
-            for item in getattr(order, "status_history", [])
-        ],
+        status_history=_status_history_entries(order),
         visitor=UserRef.model_validate(order.visitor) if order.visitor else None,
         family_admin=(
             UserRef.model_validate(order.family_admin) if order.family_admin else None

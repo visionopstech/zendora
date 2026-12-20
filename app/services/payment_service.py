@@ -59,6 +59,7 @@ async def resolve_order_from_session(
     session: dict,
     *,
     load_products: bool = False,
+    for_update: bool = False,
 ) -> Optional[Order]:
     """Resolve an order from checkout session metadata or Stripe session id."""
     metadata = session.get("metadata") or {}
@@ -69,13 +70,17 @@ async def resolve_order_from_session(
         except (TypeError, ValueError):
             parsed_id = None
         if parsed_id:
-            order = await order_service.get_by_id(parsed_id, load_products=load_products)
+            order = await order_service.get_by_id(
+                parsed_id, load_products=load_products, for_update=for_update
+            )
             if order:
                 return order
 
     session_id = session.get("id")
     if session_id:
-        return await order_service.get_by_stripe_session_id(session_id)
+        return await order_service.get_by_stripe_session_id(
+            session_id, for_update=for_update
+        )
 
     return None
 
@@ -88,7 +93,7 @@ async def handle_successful_payment(session: dict) -> None:
             financial_service = FinancialService(db)
 
             order = await resolve_order_from_session(
-                order_service, session, load_products=True
+                order_service, session, load_products=True, for_update=True
             )
             if not order:
                 logger.error(
@@ -186,7 +191,9 @@ async def handle_expired_payment(session: dict) -> None:
         try:
             order_service = OrderService(db)
 
-            order = await resolve_order_from_session(order_service, session)
+            order = await resolve_order_from_session(
+                order_service, session, for_update=True
+            )
             if not order:
                 logger.warning(
                     "Could not resolve order for expired Stripe session %s",
@@ -223,7 +230,7 @@ async def handle_payment_failed(payment_intent: dict) -> None:
     async with AsyncSessionLocal() as db:
         try:
             order_service = OrderService(db)
-            order = await order_service.get_by_id(parsed_id)
+            order = await order_service.get_by_id(parsed_id, for_update=True)
             if not order:
                 logger.warning(
                     "Could not resolve order %s for failed payment_intent %s",

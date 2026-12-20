@@ -44,26 +44,35 @@ class OrderService:
     async def get_by_id(
         self,
         order_id: UUID,
-        load_products: bool = False
+        load_products: bool = False,
+        *,
+        for_update: bool = False,
     ) -> Optional[Order]:
-        """Get order by ID."""
+        """Get order by ID. Lock the row when a status transition will follow."""
         query = (
             select(Order)
             .where(Order.id == order_id)
             .options(*self._detail_options(load_products))
         )
+        if for_update:
+            # populate_existing refreshes a stale identity-map instance after
+            # another session (webhook vs checkout reconcile) already committed.
+            query = query.with_for_update().execution_options(populate_existing=True)
         
         result = await self.db.execute(query)
         return result.scalar_one_or_none()
     
     async def get_by_stripe_session_id(
         self,
-        stripe_session_id: str
+        stripe_session_id: str,
+        *,
+        for_update: bool = False,
     ) -> Optional[Order]:
         """Get order by Stripe session ID."""
-        result = await self.db.execute(
-            select(Order).where(Order.stripe_session_id == stripe_session_id)
-        )
+        query = select(Order).where(Order.stripe_session_id == stripe_session_id)
+        if for_update:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        result = await self.db.execute(query)
         return result.scalar_one_or_none()
     
     async def create_order(
@@ -201,7 +210,7 @@ class OrderService:
     ) -> Order:
         """Change an order's status and append the transition timestamp."""
 
-        order = await self.get_by_id(order_id)
+        order = await self.get_by_id(order_id, for_update=True)
         if not order:
             raise NotFoundException("Order not found")
 

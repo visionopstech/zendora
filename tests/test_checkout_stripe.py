@@ -114,7 +114,9 @@ async def test_resolve_order_from_session_id_fallback():
 
     resolved = await resolve_order_from_session(order_service, session)
     assert resolved is order
-    order_service.get_by_stripe_session_id.assert_awaited_once_with("cs_test_fallback")
+    order_service.get_by_stripe_session_id.assert_awaited_once_with(
+        "cs_test_fallback", for_update=False
+    )
 
 
 @pytest.mark.asyncio

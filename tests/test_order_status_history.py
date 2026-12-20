@@ -83,6 +83,7 @@ async def test_change_status_appends_exact_transition_time():
     assert history.order_id == order.id
     assert history.status == OrderStatus.PROCESSING.value
     assert history.changed_at == changed_at
+    service.get_by_id.assert_awaited_once_with(order.id, for_update=True)
 
 
 @pytest.mark.asyncio
@@ -113,7 +114,35 @@ async def test_setting_same_status_does_not_duplicate_history():
 
     await service.change_status(order.id, OrderStatus.PROCESSING)
 
+    service.get_by_id.assert_awaited_once_with(order.id, for_update=True)
     assert db.added == []
+
+
+def test_status_history_response_skips_consecutive_duplicate_paid():
+    pending = SimpleNamespace(
+        id=uuid4(),
+        status=OrderStatus.PENDING.value,
+        changed_at=datetime(2026, 12, 20, 13, 0, tzinfo=timezone.utc),
+    )
+    paid = SimpleNamespace(
+        id=uuid4(),
+        status=OrderStatus.PAID.value,
+        changed_at=datetime(2026, 12, 20, 13, 2, tzinfo=timezone.utc),
+    )
+    duplicate_paid = SimpleNamespace(
+        id=uuid4(),
+        status=OrderStatus.PAID.value,
+        changed_at=datetime(2026, 12, 20, 13, 2, 1, tzinfo=timezone.utc),
+    )
+    order = make_order(status_history=[pending, paid, duplicate_paid])
+
+    entries = orders_api._status_history_entries(order)
+
+    assert [entry.status for entry in entries] == [
+        OrderStatus.PENDING,
+        OrderStatus.PAID,
+    ]
+    assert entries[1].id == paid.id
 
 
 def test_general_order_update_rejects_status_field():
