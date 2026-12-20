@@ -27,7 +27,7 @@ class OrderService:
             selectinload(Order.visitor),
             selectinload(Order.family_admin),
             selectinload(Order.funeral_home),
-            selectinload(Order.status_history),
+            selectinload(Order.status_history).selectinload(OrderStatusHistory.changed_by),
             selectinload(Order.gift_collection).selectinload(GiftCollection.director),
             selectinload(Order.gift_collection).selectinload(GiftCollection.funeral_home),
         ]
@@ -134,6 +134,7 @@ class OrderService:
                 order_id=order.id,
                 status=OrderStatus.PENDING.value,
                 changed_at=order.created_at or datetime.now(timezone.utc),
+                changed_by_id=visitor_id,
             )
         )
         
@@ -207,8 +208,9 @@ class OrderService:
         order_id: UUID,
         status: OrderStatus,
         changed_at: Optional[datetime] = None,
+        changed_by_id: Optional[UUID] = None,
     ) -> Order:
-        """Change an order's status and append the transition timestamp."""
+        """Change an order's status and append the transition timestamp and actor."""
 
         order = await self.get_by_id(order_id, for_update=True)
         if not order:
@@ -228,6 +230,7 @@ class OrderService:
                 order_id=order.id,
                 status=status_value,
                 changed_at=transition_at,
+                changed_by_id=changed_by_id,
             )
         )
         await self.db.flush()

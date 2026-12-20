@@ -46,6 +46,7 @@ class OrderStatusHistoryResponse(BaseModel):
     id: UUID
     status: OrderStatus
     changed_at: datetime
+    changed_by: Optional[UserRef] = None
 
     class Config:
         from_attributes = True

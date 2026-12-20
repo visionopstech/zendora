@@ -166,12 +166,21 @@ class OrderStatusHistory(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+    changed_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     order: Mapped["Order"] = relationship("Order", back_populates="status_history")
+    changed_by: Mapped[Optional["User"]] = relationship(
+        "User",
+        foreign_keys=[changed_by_id],
+    )
 
 
 Index("idx_order_status_history_order_id", OrderStatusHistory.order_id)
 Index("idx_order_status_history_status", OrderStatusHistory.status)
+Index("idx_order_status_history_changed_by_id", OrderStatusHistory.changed_by_id)
 
 
 class OrderProduct(Base):

@@ -72,10 +72,12 @@ async def test_change_status_appends_exact_transition_time():
     service = OrderService(db)
     service.get_by_id = AsyncMock(return_value=order)
 
+    actor_id = uuid4()
     updated = await service.change_status(
         order.id,
         OrderStatus.PROCESSING,
         changed_at=changed_at,
+        changed_by_id=actor_id,
     )
 
     assert updated.status == OrderStatus.PROCESSING.value
@@ -83,6 +85,7 @@ async def test_change_status_appends_exact_transition_time():
     assert history.order_id == order.id
     assert history.status == OrderStatus.PROCESSING.value
     assert history.changed_at == changed_at
+    assert history.changed_by_id == actor_id
     service.get_by_id.assert_awaited_once_with(order.id, for_update=True)
 
 
@@ -103,6 +106,7 @@ async def test_change_status_to_paid_sets_matching_paid_timestamp():
     assert order.paid_at == changed_at
     history = next(item for item in db.added if isinstance(item, OrderStatusHistory))
     assert history.changed_at == order.paid_at
+    assert history.changed_by_id is None
 
 
 @pytest.mark.asyncio
@@ -119,20 +123,29 @@ async def test_setting_same_status_does_not_duplicate_history():
 
 
 def test_status_history_response_skips_consecutive_duplicate_paid():
+    actor = SimpleNamespace(
+        id=uuid4(),
+        first_name="Ada",
+        last_name="Lovelace",
+        email="ada@example.com",
+    )
     pending = SimpleNamespace(
         id=uuid4(),
         status=OrderStatus.PENDING.value,
         changed_at=datetime(2026, 12, 20, 13, 0, tzinfo=timezone.utc),
+        changed_by=actor,
     )
     paid = SimpleNamespace(
         id=uuid4(),
         status=OrderStatus.PAID.value,
         changed_at=datetime(2026, 12, 20, 13, 2, tzinfo=timezone.utc),
+        changed_by=None,
     )
     duplicate_paid = SimpleNamespace(
         id=uuid4(),
         status=OrderStatus.PAID.value,
         changed_at=datetime(2026, 12, 20, 13, 2, 1, tzinfo=timezone.utc),
+        changed_by=None,
     )
     order = make_order(status_history=[pending, paid, duplicate_paid])
 
@@ -143,6 +156,10 @@ def test_status_history_response_skips_consecutive_duplicate_paid():
         OrderStatus.PAID,
     ]
     assert entries[1].id == paid.id
+    assert entries[0].changed_by is not None
+    assert entries[0].changed_by.id == actor.id
+    assert entries[0].changed_by.email == actor.email
+    assert entries[1].changed_by is None
 
 
 def test_general_order_update_rejects_status_field():
@@ -169,6 +186,7 @@ async def test_status_endpoint_uses_transition_service_and_returns_history(monke
     monkeypatch.setattr(orders_api, "OrderService", lambda _db: service)
     db = SimpleNamespace(commit=AsyncMock())
     current_user = SimpleNamespace(
+        id=uuid4(),
         role=UserRole.SUPER_ADMIN.value,
         vendor_id=None,
     )
@@ -183,6 +201,7 @@ async def test_status_endpoint_uses_transition_service_and_returns_history(monke
     service.change_status.assert_awaited_once_with(
         order.id,
         OrderStatus.PROCESSING,
+        changed_by_id=current_user.id,
     )
     db.commit.assert_awaited_once()
     assert response.status == OrderStatus.PROCESSING
@@ -236,7 +255,11 @@ async def test_main_director_can_change_fulfillment_status(monkeypatch):
         current_user=current_user,
     )
 
-    service.change_status.assert_awaited_once_with(order.id, OrderStatus.PROCESSING)
+    service.change_status.assert_awaited_once_with(
+        order.id,
+        OrderStatus.PROCESSING,
+        changed_by_id=current_user.id,
+    )
     db.commit.assert_awaited_once()
     assert response.status == OrderStatus.PROCESSING
 

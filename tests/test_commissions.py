@@ -245,6 +245,7 @@ async def test_order_service_create_order_creates_commission_snapshot_for_collec
     history = next(item for item in db.added if isinstance(item, OrderStatusHistory))
     assert history.order_id == order.id
     assert history.status == "PENDING"
+    assert history.changed_by_id is not None
     saved_product = next(item for item in db.added if isinstance(item, OrderProduct))
     assert saved_product.product_price == Decimal("20.00")
     assert saved_product.base_price == Decimal("10.00")

@@ -125,7 +125,15 @@ def _status_history_entries(order: Order) -> list[OrderStatusHistoryResponse]:
     for item in getattr(order, "status_history", []) or []:
         if item.status == previous_status:
             continue
-        entries.append(OrderStatusHistoryResponse.model_validate(item))
+        changed_by = getattr(item, "changed_by", None)
+        entries.append(
+            OrderStatusHistoryResponse(
+                id=item.id,
+                status=item.status,
+                changed_at=item.changed_at,
+                changed_by=UserRef.model_validate(changed_by) if changed_by else None,
+            )
+        )
         previous_status = item.status
     return entries
 
@@ -567,7 +575,11 @@ async def change_order_status(
             )
 
     try:
-        order = await order_service.change_status(order_id, order_data.status)
+        order = await order_service.change_status(
+            order_id,
+            order_data.status,
+            changed_by_id=current_user.id,
+        )
         await db.commit()
 
         order = await order_service.get_by_id(order.id, load_products=True)
