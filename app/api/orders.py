@@ -101,6 +101,23 @@ def _include_list_director(current_user: User) -> bool:
     return current_user.role != UserRole.DIRECTOR.value or is_main_director(current_user)
 
 
+_RECONCILE_REFRESH_FIELDS = ["status", "paid_at", "status_history"]
+
+
+async def _sync_orders_with_stripe(db: AsyncSession, orders: list[Order]) -> bool:
+    """Ask Stripe about unconfirmed orders so a lost webhook cannot leave them pending.
+
+    Returns True if any order's status changed. Never raises: reconcile logs
+    Stripe errors so list/detail reads keep working.
+    """
+    changed = False
+    for order in orders:
+        if await reconcile_order_status(order):
+            await db.refresh(order, _RECONCILE_REFRESH_FIELDS)
+            changed = True
+    return changed
+
+
 def _build_response(order: Order, vendor_id: Optional[UUID] = None) -> OrderResponse:
     """Serialize an order with its gifts and enriched context blocks."""
     return OrderResponse(
@@ -256,7 +273,7 @@ async def list_orders(
             detail="You do not have permission to view orders"
         )
 
-    orders, total = await order_service.list_orders(
+    list_kwargs = dict(
         funeral_home_id=scoped["funeral_home_id"],
         family_admin_id=scoped["family_admin_id"],
         director_id=scoped["director_id"],
@@ -274,6 +291,18 @@ async def list_orders(
         offset=pagination.offset,
         limit=pagination.limit,
     )
+    orders, total = await order_service.list_orders(**list_kwargs)
+
+    # Same self-heal as order detail: listing used to keep showing Pending /
+    # Action Required after payment until the user opened the order.
+    # When a status filter is set, re-query so reconciled orders leave that
+    # filter (e.g. Action Required = PENDING) and the page can fill back up.
+    changed = await _sync_orders_with_stripe(db, orders)
+    attempts = 0
+    while changed and order_status is not None and attempts < 3:
+        orders, total = await order_service.list_orders(**list_kwargs)
+        changed = await _sync_orders_with_stripe(db, orders)
+        attempts += 1
 
     vendor_id = (
         current_user.vendor_id
@@ -366,8 +395,7 @@ async def get_order(
     
     # Self-heal orders whose Stripe webhook was lost or failed: ask Stripe for
     # the real session state and apply it before answering.
-    if await reconcile_order_status(order):
-        await db.refresh(order, ["status", "paid_at", "status_history"])
+    await _sync_orders_with_stripe(db, [order])
 
     vendor_id = (
         current_user.vendor_id
