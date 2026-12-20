@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     aws_access_key_id: Optional[str] = None
     aws_secret_access_key: Optional[str] = None
     ses_from_email: str
-    ses_from_name: Optional[str] = "Zendora"
+    ses_from_name: Optional[str] = "Beyond Flowers by Zendora"
     
     # Third-Party Auth
     third_party_auth_url: Optional[str] = None

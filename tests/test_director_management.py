@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://user:pass@localhost/test_db")
 os.environ.setdefault("JWT_SECRET", "test-secret")
@@ -127,6 +127,7 @@ async def test_funeral_home_admin_creates_director_in_own_home(monkeypatch):
             email=created.email,
             password="new-password",
         ),
+        background_tasks=BackgroundTasks(),
         db=db,
         current_user=main,
     )

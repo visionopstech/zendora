@@ -19,6 +19,11 @@ class EmailTemplateResponse(BaseModel):
     description: Optional[str] = None
     available_variables: list[EmailTemplateVariable] = Field(default_factory=list)
     is_active: bool
+    code: Optional[str] = None
+    stakeholder: Optional[str] = None
+    recipient: Optional[str] = None
+    approval_status: str = "pending"
+    trigger_event: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -32,12 +37,20 @@ class EmailTemplateUpdate(BaseModel):
     body: Optional[str] = None
     description: Optional[str] = None
     is_active: Optional[bool] = None
+    approval_status: Optional[str] = Field(None, pattern="^(approved|rejected|pending)$")
 
 
 class EmailTemplatePreviewRequest(BaseModel):
     context: Optional[dict[str, Any]] = None
+    subject: Optional[str] = None
+    body: Optional[str] = None
 
 
 class EmailTemplatePreviewResponse(BaseModel):
     subject: str
     body: str
+
+
+class EmailTemplateTestResponse(BaseModel):
+    sent: bool
+    to_email: str

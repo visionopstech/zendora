@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 from typing import List
@@ -34,6 +34,7 @@ async def get_my_vendor(
 @router.post("", response_model=VendorResponse, status_code=status.HTTP_201_CREATED)
 async def create_vendor(
     vendor_data: VendorCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_super_admin)
 ):
@@ -53,7 +54,22 @@ async def create_vendor(
         )
         
         await db.commit()
-        
+        from app.services.email_service import run_with_email_service
+
+        contact_name = " ".join(
+            part for part in (vendor_data.first_name, vendor_data.last_name) if part
+        ).strip()
+
+        async def _notify(email_service):
+            await email_service.notify_vendor_created(
+                vendor,
+                contact_first_name=vendor_data.first_name,
+                contact_name=contact_name or vendor_data.email,
+                contact_email=vendor_data.email,
+                password=vendor_data.password,
+            )
+
+        background_tasks.add_task(run_with_email_service, _notify)
         return VendorResponse.model_validate(vendor)
     except ConflictError as e:
         raise HTTPException(

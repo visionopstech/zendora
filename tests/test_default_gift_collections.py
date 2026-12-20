@@ -924,6 +924,7 @@ async def test_family_can_update_and_reload_preferred_delivery_location(monkeypa
         collection_data=GiftCollectionUpdate(
             preferred_delivery_location=PreferredDeliveryLocation.SELF
         ),
+        background_tasks=BackgroundTasks(),
         db=db,
         current_user=current_user,
     )

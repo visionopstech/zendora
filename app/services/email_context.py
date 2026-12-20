@@ -5,10 +5,11 @@ from typing import Any, Optional
 from uuid import UUID
 
 from app.core.config import settings
-from app.models.gift_collection import GiftCollection
+from app.models.gift_collection import GiftCollection, PreferredDeliveryLocation
 from app.models.order import Order, OrderProduct
 from app.models.user import User
 from app.models.vendor import Vendor
+from app.services.email_template_defaults import SIGN_IN_URL
 
 
 def money(value) -> str:
@@ -250,3 +251,159 @@ def collection_created_context(collection: GiftCollection) -> dict[str, Any]:
         "director": serialize_user(collection.director),
         "funeral_home": serialize_funeral_home(collection.funeral_home),
     }
+
+
+def first_name(user: Optional[User], fallback: str = "there") -> str:
+    if user and user.first_name:
+        return user.first_name
+    name = user_name(user)
+    return name.split()[0] if name else fallback
+
+
+def gift_names(order: Order) -> str:
+    names = [item.product_name for item in (order.products or []) if item.product_name]
+    return ", ".join(names) if names else "your gift"
+
+
+def infer_gift_type(order: Order) -> str:
+    blob = " ".join(
+        f"{item.product_name} {getattr(item.product, 'description', '') or ''}"
+        for item in (order.products or [])
+    ).lower()
+    if any(word in blob for word in ("digital", "download", "e-gift", "egift", "redeem")):
+        return "digital"
+    if any(word in blob for word in ("personaliz", "custom engrav", "made to order")):
+        return "personalized"
+    if any(word in blob for word in ("tribute", "memorial tree", "donation")):
+        return "memorial"
+    if any(word in blob for word in ("service", "meal", "cleaning", "practical")):
+        return "service"
+    return "physical"
+
+
+def money_currency(order: Order) -> str:
+    amount = money(order.total_amount)
+    currency = (order.currency or "USD").upper()
+    if currency == "USD":
+        return f"${amount}"
+    return f"{amount} {currency}"
+
+
+def order_public_link(order: Order) -> str:
+    return f"{settings.frontend_url}/order/{order.id}"
+
+
+def admin_order_link(order: Order) -> str:
+    return f"{settings.frontend_url}/orders/{order.id}"
+
+
+def destination_for_order(order: Order) -> str:
+    collection = order.gift_collection
+    location = getattr(collection, "preferred_delivery_location", None) if collection else None
+    if location == PreferredDeliveryLocation.FUNERAL_HOME.value:
+        home = (collection.funeral_home if collection else None) or order.funeral_home
+        return (home.name if home and home.name else "the funeral home")
+    address = format_address(order.delivery_address) or format_address(
+        collection.delivery_address if collection else None
+    )
+    return address or "the selected delivery destination"
+
+
+def is_funeral_home_destination(order: Order) -> bool:
+    collection = order.gift_collection
+    location = getattr(collection, "preferred_delivery_location", None) if collection else None
+    return location == PreferredDeliveryLocation.FUNERAL_HOME.value
+
+
+def funeral_home_from_order(order: Order):
+    collection = order.gift_collection
+    if collection and collection.funeral_home:
+        return collection.funeral_home
+    return order.funeral_home
+
+
+def director_from_order(order: Order) -> Optional[User]:
+    collection = order.gift_collection
+    return collection.director if collection else None
+
+
+def beyond_flowers_order_context(order: Order) -> dict[str, Any]:
+    family = order.family_admin
+    buyer = order.visitor
+    collection = order.gift_collection
+    director = director_from_order(order)
+    home = funeral_home_from_order(order)
+    vendor_groups = group_order_products_by_vendor(order)
+    vendor_name = ""
+    if vendor_groups:
+        vendor_name = next(iter(vendor_groups.values()))[0].name or ""
+    context = order_base_context(order)
+    context.update(
+        {
+            "order_id": str(order.tracking_code or order.id),
+            "gift_name": gift_names(order),
+            "gift_type": infer_gift_type(order),
+            "deceased_name": deceased_name(family),
+            "family_full_name": user_name(family),
+            "family_first_name": first_name(family),
+            "family_collection_link": collection_link(collection),
+            "collection_sharing_tools": f"{settings.frontend_url}/all-collections",
+            "funeral_home_name": home.name if home and home.name else "",
+            "funeral_home_manager": user_name(director) or (home.name if home else ""),
+            "director_first_name": first_name(director),
+            "recipient_full_name": user_name(family),
+            "recipient_first_name": first_name(family),
+            "sender_display_name": user_name(buyer) or "A friend",
+            "purchaser_first_name": first_name(buyer),
+            "purchaser_full_name": user_name(buyer),
+            "total_paid_currency": money_currency(order),
+            "purchaser_order_link": order_public_link(order),
+            "recipient_gift_link": order_public_link(order),
+            "recipient_safe_destination": destination_for_order(order),
+            "tracking_link_if_available": order_public_link(order),
+            "vendor_name": vendor_name,
+            "vendor_order_link": f"{settings.frontend_url}/orders/{order.id}",
+            "admin_order_link": admin_order_link(order),
+            "admin_collection_link": f"{settings.frontend_url}/all-collections",
+            "payment_date": order.paid_at.strftime("%Y-%m-%d") if order.paid_at else "",
+            "receipt_link": order_public_link(order),
+            "checkout_retry_link": (
+                f"{settings.frontend_url}/w/{collection.public_slug}/checkout"
+                if collection and collection.public_slug
+                else SIGN_IN_URL
+            ),
+            "order_status": order.status or "",
+            "gift_message_if_provided": "",
+        }
+    )
+    return context
+
+
+def beyond_flowers_collection_context(
+    collection: GiftCollection,
+    *,
+    password: Optional[str] = None,
+) -> dict[str, Any]:
+    family = collection.family_admin
+    director = collection.director
+    home = collection.funeral_home
+    context = collection_created_context(collection)
+    context.update(
+        {
+            "deceased_name": deceased_name(family),
+            "family_full_name": user_name(family),
+            "family_first_name": first_name(family),
+            "family_collection_link": collection_link(collection),
+            "collection_sharing_tools": f"{settings.frontend_url}/all-collections/{collection.id}/gifts",
+            "family_access_link": collection_link(collection) or SIGN_IN_URL,
+            "funeral_home_name": home.name if home and home.name else "",
+            "director_first_name": first_name(director),
+            "account_email": family.email if family else "",
+            "account_password": password or "",
+            "collection_id": collection.public_slug or str(collection.id),
+            "collection_status": collection.status or "",
+            "admin_collection_link": f"{settings.frontend_url}/all-collections",
+        }
+    )
+    return context
+

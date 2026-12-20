@@ -59,7 +59,12 @@ def upgrade() -> None:
         templates_table,
         [
             {
-                **row,
+                "slug": row["slug"],
+                "name": row["name"],
+                "subject": row["subject"],
+                "body": row["body"],
+                "description": row.get("description"),
+                "available_variables": row.get("available_variables") or [],
                 "is_active": True,
                 "created_at": now,
             }

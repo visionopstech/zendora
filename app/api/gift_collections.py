@@ -54,6 +54,22 @@ def _serialize_preferred_delivery_location(value) -> Optional[str]:
     return value.value if value is not None else None
 
 
+def _queue_personalized_notifications(
+    background_tasks: BackgroundTasks,
+    current_user: User,
+    gift_collection_id: UUID,
+) -> None:
+    """FD-04 fires when a family personalizes an existing collection."""
+    if current_user.role != UserRole.FAMILY_ADMIN.value:
+        return
+    from app.services.email_service import send_collection_personalized_notifications
+
+    background_tasks.add_task(
+        send_collection_personalized_notifications,
+        gift_collection_id,
+    )
+
+
 def _build_response(collection: GiftCollection) -> GiftCollectionResponse:
     response = GiftCollectionResponse.model_validate(collection)
     response.qr_code_url = f"/api/gift-collections/{collection.id}/qr-code"
@@ -297,22 +313,12 @@ async def create_gift_collection(
 
         await db.commit()
 
-        from app.services.email_service import (
-            EmailService,
-            send_collection_created_notifications,
-        )
-
-        if new_family_admin:
-            email_service = EmailService()
-            background_tasks.add_task(
-                email_service.send_family_admin_credentials_email,
-                new_family_admin[0],
-                new_family_admin[1],
-            )
+        from app.services.email_service import send_collection_created_notifications
 
         background_tasks.add_task(
             send_collection_created_notifications,
             collection.id,
+            new_family_admin[1] if new_family_admin else None,
         )
 
         collection = await collection_service.get_by_id(collection.id, load_products=True)
@@ -402,6 +408,7 @@ async def get_gift_collection(
 async def update_gift_collection(
     gift_collection_id: UUID,
     collection_data: GiftCollectionUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -442,6 +449,9 @@ async def update_gift_collection(
         await db.commit()
 
         collection = await service.get_by_id(gift_collection_id, load_products=True)
+        _queue_personalized_notifications(
+            background_tasks, current_user, gift_collection_id
+        )
         return _build_response(collection)
     except NotFoundException as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -453,6 +463,7 @@ async def update_gift_collection(
 async def replace_gift_collection_products(
     gift_collection_id: UUID,
     request: UpdateGiftCollectionProductsRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -468,6 +479,9 @@ async def replace_gift_collection_products(
         await db.commit()
 
         collection = await service.get_by_id(gift_collection_id, load_products=True)
+        _queue_personalized_notifications(
+            background_tasks, current_user, gift_collection_id
+        )
         return _build_response(collection)
     except NotFoundException as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -477,6 +491,7 @@ async def replace_gift_collection_products(
 async def add_gifts_to_collection(
     gift_collection_id: UUID,
     request: AddGiftsListRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -494,6 +509,9 @@ async def add_gifts_to_collection(
         await db.commit()
 
         collection = await service.get_by_id(gift_collection_id, load_products=True)
+        _queue_personalized_notifications(
+            background_tasks, current_user, gift_collection_id
+        )
         return _build_response(collection)
     except NotFoundException as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -503,6 +521,7 @@ async def add_gifts_to_collection(
 async def remove_gift_from_collection(
     gift_collection_id: UUID,
     product_id: UUID,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -515,6 +534,9 @@ async def remove_gift_from_collection(
         await db.commit()
 
         collection = await service.get_by_id(gift_collection_id, load_products=True)
+        _queue_personalized_notifications(
+            background_tasks, current_user, gift_collection_id
+        )
         return _build_response(collection)
     except NotFoundException as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -552,15 +574,12 @@ async def publish_gift_collection(
 
         collection = await service.get_by_id(gift_collection_id, load_products=True)
 
-        if collection.director:
-            from app.services.email_service import EmailService
+        from app.services.email_service import send_collection_published_notifications
 
-            email_service = EmailService()
-            background_tasks.add_task(
-                email_service.send_gift_collection_published_email,
-                collection,
-                collection.director,
-            )
+        background_tasks.add_task(
+            send_collection_published_notifications,
+            gift_collection_id,
+        )
 
         return _build_response(collection)
     except (ConflictError, PermissionDenied) as e:

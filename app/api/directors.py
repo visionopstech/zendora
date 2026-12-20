@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -109,6 +109,7 @@ async def list_directors(
 )
 async def create_director(
     payload: DirectorCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_super_admin_or_funeral_home_admin),
 ):
@@ -140,6 +141,12 @@ async def create_director(
             funeral_home_id=funeral_home_id,
         )
         await db.commit()
+        from app.services.email_service import run_with_email_service
+
+        async def _notify(email_service):
+            await email_service.notify_director_created(director, payload.password)
+
+        background_tasks.add_task(run_with_email_service, _notify)
         return UserResponse.model_validate(director)
     except ConflictError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))

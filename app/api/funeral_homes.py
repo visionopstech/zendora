@@ -1,7 +1,7 @@
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -80,6 +80,7 @@ def _assert_can_read(current_user: User, funeral_home: FuneralHome) -> None:
 @router.post("", response_model=FuneralHomeResponse, status_code=status.HTTP_201_CREATED)
 async def create_funeral_home(
     funeral_home_data: FuneralHomeCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_super_admin),
 ):
@@ -102,6 +103,25 @@ async def create_funeral_home(
         )
         await db.commit()
         funeral_home = await service.get_by_id(funeral_home.id)
+        director = funeral_home.director
+        manager_name = (
+            " ".join(part for part in (director.first_name, director.last_name) if part).strip()
+            if director
+            else (funeral_home.name or "Funeral Home Manager")
+        )
+        account_email = (director.email if director and director.email else funeral_home.email) or ""
+
+        async def _notify(email_service):
+            await email_service.notify_funeral_home_created(
+                funeral_home,
+                manager_name=manager_name or "Funeral Home Manager",
+                account_email=account_email,
+                password=funeral_home_data.password,
+            )
+
+        from app.services.email_service import run_with_email_service
+
+        background_tasks.add_task(run_with_email_service, _notify)
         return await _build_response(service, funeral_home, current_user)
     except ConflictError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))

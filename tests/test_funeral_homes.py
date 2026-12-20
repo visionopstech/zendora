@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://user:pass@localhost/test_db")
 os.environ.setdefault("JWT_SECRET", "test-secret")
@@ -220,6 +220,7 @@ async def test_create_funeral_home_assigns_director_when_provided(monkeypatch):
 
     response = await funeral_homes_api.create_funeral_home(
         funeral_home_data=FuneralHomeCreate(name="Riverside Chapel", director_id=director.id),
+        background_tasks=BackgroundTasks(),
         db=db,
         current_user=current_user,
     )
@@ -302,6 +303,7 @@ async def test_create_funeral_home_persists_commission(monkeypatch):
             name="Riverside Chapel",
             profit_percentage=Decimal("12.50"),
         ),
+        background_tasks=BackgroundTasks(),
         db=db,
         current_user=current_user,
     )
@@ -510,6 +512,7 @@ async def test_create_funeral_home_provisions_director_when_password_provided(mo
             phone="+1 555 330 1000",
             password="password1",
         ),
+        background_tasks=BackgroundTasks(),
         db=db,
         current_user=current_user,
     )
@@ -537,6 +540,7 @@ async def test_create_funeral_home_duplicate_director_email_maps_conflict(monkey
                 email="admin@example.com",
                 password="password1",
             ),
+            background_tasks=BackgroundTasks(),
             db=db,
             current_user=current_user,
         )

@@ -165,17 +165,25 @@ async def forgot_password(
     token = None
     if user and user.is_active:
         token = auth_service.generate_password_reset_token(user)
-        from app.services.email_service import EmailService
-
         display_name = user.display_name or "there"
         reset_url = f"{settings.frontend_url}/reset-password?token={token}"
-        email_service = EmailService()
-        background_tasks.add_task(
-            email_service.send_password_reset_email,
-            user.email,
-            display_name,
-            reset_url,
-        )
+        from app.services.email_service import run_with_email_service
+
+        reset_email = user.email
+        reset_role = getattr(user, "role", None)
+        reset_first_name = getattr(user, "first_name", None)
+
+        async def _notify(email_service):
+            await email_service.send_password_reset_email(
+                reset_email,
+                display_name,
+                reset_url,
+                role=reset_role,
+                account_email=reset_email,
+                first_name_value=reset_first_name,
+            )
+
+        background_tasks.add_task(run_with_email_service, _notify)
 
     response = AuthStatusResponse(message=FORGOT_PASSWORD_MESSAGE)
     if token and not settings.is_production:

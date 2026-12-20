@@ -152,14 +152,16 @@ async def create_family(
     )
     await db.commit()
 
-    from app.services.email_service import EmailService
+    from app.services.email_service import run_with_email_service
 
-    email_service = EmailService()
-    background_tasks.add_task(
-        email_service.send_family_admin_credentials_email,
-        family,
-        password,
-    )
+    family_id = family.id
+
+    async def _notify(email_service):
+        loaded = await UserService(email_service.db).get_by_id(family_id)
+        if loaded:
+            await email_service.send_family_admin_credentials_email(loaded, password)
+
+    background_tasks.add_task(run_with_email_service, _notify)
 
     service = FamilyService(db)
     family = await service.get_by_id(family.id)

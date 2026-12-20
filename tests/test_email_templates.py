@@ -50,13 +50,18 @@ def make_user(**kwargs):
 def make_template(**kwargs):
     return SimpleNamespace(
         id=kwargs.get("id", uuid4()),
-        slug=kwargs.get("slug", EmailTemplateSlug.ORDER_CREATED_BUYER.value),
+        slug=kwargs.get("slug", EmailTemplateSlug.PUR_01.value),
         name=kwargs.get("name", "Order confirmation"),
         subject=kwargs.get("subject", "Order confirmation"),
-        body=kwargs.get("body", "<p>Order {{ order.id }}</p>"),
+        body=kwargs.get("body", "<p>Order {{ order_id }}</p>"),
         description=kwargs.get("description", "Buyer confirmation"),
-        available_variables=kwargs.get("available_variables", [{"name": "order.id", "description": "ID"}]),
+        available_variables=kwargs.get("available_variables", [{"name": "order_id", "description": "ID"}]),
         is_active=kwargs.get("is_active", True),
+        code=kwargs.get("code", "PUR-01"),
+        stakeholder=kwargs.get("stakeholder", "purchasers"),
+        recipient=kwargs.get("recipient", "Purchaser"),
+        approval_status=kwargs.get("approval_status", "pending"),
+        trigger_event=kwargs.get("trigger_event", "Paid order"),
         created_at=kwargs.get("created_at", datetime.utcnow()),
         updated_at=kwargs.get("updated_at"),
     )
@@ -101,7 +106,7 @@ def test_render_product_loop_and_missing_variables():
 
 @pytest.mark.asyncio
 async def test_send_templated_email_skips_inactive():
-    template = make_template(is_active=False, slug="order_created_buyer")
+    template = make_template(is_active=False, slug="pur-01")
     db = AsyncMock()
     service = EmailService(db)
     service.send_email = AsyncMock(return_value=True)
@@ -113,9 +118,9 @@ async def test_send_templated_email_skips_inactive():
 
     with patch("app.services.email_service.EmailTemplateService", return_value=template_service):
         sent = await service.send_templated_email(
-            "order_created_buyer",
+            "pur-01",
             "buyer@example.com",
-            {"order": {"id": "1"}},
+            {"order_id": "1"},
         )
 
     assert sent is False
@@ -125,8 +130,8 @@ async def test_send_templated_email_skips_inactive():
 @pytest.mark.asyncio
 async def test_send_templated_email_renders_and_sends():
     template = make_template(
-        subject="Hello {{ buyer.name }}",
-        body="<p>{{ order.id }}</p>",
+        subject="Hello {{ purchaser_first_name }}",
+        body="<p>{{ order_id }}</p>",
     )
     db = AsyncMock()
     service = EmailService(db)
@@ -139,9 +144,9 @@ async def test_send_templated_email_renders_and_sends():
 
     with patch("app.services.email_service.EmailTemplateService", return_value=template_service):
         sent = await service.send_templated_email(
-            EmailTemplateSlug.ORDER_CREATED_BUYER.value,
+            EmailTemplateSlug.PUR_01.value,
             "buyer@example.com",
-            {"buyer": {"name": "Alex"}, "order": {"id": "99"}},
+            {"purchaser_first_name": "Alex", "order_id": "99"},
         )
 
     assert sent is True
@@ -174,9 +179,13 @@ async def test_notify_order_created_routes_by_slug_and_skips_vendor_without_user
     )
     order = SimpleNamespace(
         id=uuid4(),
+        tracking_code=1001,
+        status="PAID",
         total_amount=Decimal("30.00"),
         currency="USD",
         paid_at=datetime.utcnow(),
+        delivery_address=None,
+        funeral_home=None,
         visitor=make_user(email="buyer@example.com", first_name="Alex", last_name="Buyer"),
         family_admin=make_user(
             email="family@example.com",
@@ -218,20 +227,21 @@ async def test_notify_order_created_routes_by_slug_and_skips_vendor_without_user
     calls = service.send_templated_email.await_args_list
     slugs_and_recipients = [(call.args[0], call.args[1]) for call in calls]
 
-    assert (EmailTemplateSlug.ORDER_CREATED_VENDOR.value, "vendor@example.com") in slugs_and_recipients
-    assert (EmailTemplateSlug.ORDER_CREATED_VENDOR.value, "inactive-vendor@example.com") not in slugs_and_recipients
+    assert (EmailTemplateSlug.VEN_03.value, "vendor@example.com") in slugs_and_recipients
+    assert (EmailTemplateSlug.VEN_03.value, "inactive-vendor@example.com") not in slugs_and_recipients
     assert not any(recipient.endswith("silent") for _, recipient in slugs_and_recipients)
-    assert (EmailTemplateSlug.ORDER_CREATED_FAMILY_ADMIN.value, "family@example.com") in slugs_and_recipients
-    assert (EmailTemplateSlug.ORDER_CREATED_BUYER.value, "buyer@example.com") in slugs_and_recipients
-    assert (EmailTemplateSlug.ORDER_CREATED_SUPER_ADMIN.value, "admin@example.com") in slugs_and_recipients
-    assert (EmailTemplateSlug.ORDER_CREATED_SUPER_ADMIN.value, "ops@example.com") in slugs_and_recipients
+    assert (EmailTemplateSlug.FAM_04.value, "family@example.com") in slugs_and_recipients
+    assert (EmailTemplateSlug.PUR_01.value, "buyer@example.com") in slugs_and_recipients
+    assert (EmailTemplateSlug.ADM_04.value, "admin@example.com") in slugs_and_recipients
+    assert (EmailTemplateSlug.ADM_04.value, "ops@example.com") in slugs_and_recipients
+    assert EmailTemplateSlug.FD_07.value not in [slug for slug, _ in slugs_and_recipients]
+    assert EmailTemplateSlug.FD_08.value not in [slug for slug, _ in slugs_and_recipients]
 
     vendor_call = next(
-        call for call in calls if call.args[0] == EmailTemplateSlug.ORDER_CREATED_VENDOR.value
+        call for call in calls if call.args[0] == EmailTemplateSlug.VEN_03.value
     )
-    assert vendor_call.args[2]["product_count"] == 2
-    assert vendor_call.args[2]["price"] == "20.00"
-    assert vendor_call.args[2]["vendor"]["name"] == "Bloom"
+    assert vendor_call.args[2]["vendor_name"] == "Bloom"
+    assert "Flowers" in vendor_call.args[2]["gift_name"]
 
 
 def test_order_ready_for_status_email_requires_payment():
@@ -274,8 +284,11 @@ def _status_order():
             director_id=director.id,
             delivery_address=None,
             funeral_home=None,
+            preferred_delivery_location=None,
         ),
         funeral_home_id=uuid4(),
+        funeral_home=None,
+        delivery_address=None,
         products=[
             SimpleNamespace(
                 product_name="Flowers",
@@ -310,24 +323,24 @@ async def test_notify_order_status_changed_routes_current_status_and_note():
     assert ("vendor", "vendor@example.com") in routed
     assert ("family_admin", "family@example.com") in routed
     assert ("buyer", "buyer@example.com") in routed
-    assert ("director", "director@example.com") in routed
     assert ("super_admin", "admin@example.com") in routed
     assert all(item.sent for item in deliveries)
 
     slugs = [call.args[0] for call in service.send_templated_email.await_args_list]
-    assert EmailTemplateSlug.ORDER_STATUS_CHANGED_VENDOR.value in slugs
-    assert EmailTemplateSlug.ORDER_STATUS_CHANGED_BUYER.value in slugs
-    assert EmailTemplateSlug.ORDER_STATUS_CHANGED_DIRECTOR.value in slugs
+    assert EmailTemplateSlug.VEN_05.value in slugs
+    assert EmailTemplateSlug.PUR_06.value in slugs
+    assert EmailTemplateSlug.FAM_08.value in slugs
+    assert EmailTemplateSlug.ADM_07.value in slugs
+    assert EmailTemplateSlug.FD_07.value not in slugs
+    assert EmailTemplateSlug.FD_08.value not in slugs
 
     vendor_call = next(
         call
         for call in service.send_templated_email.await_args_list
-        if call.args[0] == EmailTemplateSlug.ORDER_STATUS_CHANGED_VENDOR.value
+        if call.args[0] == EmailTemplateSlug.VEN_05.value
     )
-    assert vendor_call.args[2]["order"]["status"] == OrderStatus.REFUNDED.value
-    assert vendor_call.args[2]["note"] == "Refunded today"
-    assert vendor_call.args[2]["sender"]["name"] == "Sam Admin"
-    assert vendor_call.args[2]["product_count"] == 2
+    assert vendor_call.args[2]["order_status"] == OrderStatus.REFUNDED.value
+    assert "Refunded today" in vendor_call.args[2]["authorized_change_summary"]
 
 
 @pytest.mark.asyncio
@@ -413,6 +426,8 @@ async def test_send_order_status_email_vendor_sends_for_own_order():
 @pytest.mark.asyncio
 async def test_notify_collection_created_skips_director_when_missing():
     collection = SimpleNamespace(
+        id=uuid4(),
+        status="PUBLISHED",
         title="Memories",
         public_slug="abc123",
         description="A collection",
@@ -433,14 +448,16 @@ async def test_notify_collection_created_skips_director_when_missing():
     await service.notify_collection_created(collection)
 
     slugs = [call.args[0] for call in service.send_templated_email.await_args_list]
-    assert EmailTemplateSlug.COLLECTION_CREATED_FAMILY_ADMIN.value in slugs
-    assert EmailTemplateSlug.COLLECTION_CREATED_SUPER_ADMIN.value in slugs
-    assert EmailTemplateSlug.COLLECTION_CREATED_DIRECTOR.value not in slugs
+    assert EmailTemplateSlug.FAM_01.value in slugs
+    assert EmailTemplateSlug.ADM_03.value in slugs
+    assert EmailTemplateSlug.FD_03.value not in slugs
 
 
 @pytest.mark.asyncio
 async def test_notify_collection_created_sends_to_director_when_present():
     collection = SimpleNamespace(
+        id=uuid4(),
+        status="PUBLISHED",
         title="Memories",
         public_slug="abc123",
         description="",
@@ -459,14 +476,38 @@ async def test_notify_collection_created_sends_to_director_when_present():
         (call.args[0], call.args[1]) for call in service.send_templated_email.await_args_list
     ]
     assert (
-        EmailTemplateSlug.COLLECTION_CREATED_DIRECTOR.value,
+        EmailTemplateSlug.FD_03.value,
         "director@example.com",
     ) in slugs_and_recipients
 
 
 @pytest.mark.asyncio
+async def test_published_collection_notifies_family_without_director():
+    collection = SimpleNamespace(
+        id=uuid4(),
+        status="PUBLISHED",
+        title="Memories",
+        public_slug="abc123",
+        description="",
+        family_admin=make_user(email="family@example.com", first_name="Jane", last_name="Family"),
+        director=None,
+        funeral_home=None,
+    )
+    service = EmailService(AsyncMock())
+    service.send_templated_email = AsyncMock(return_value=True)
+
+    await service.send_gift_collection_published_email(collection, None)
+
+    slugs_and_recipients = [
+        (call.args[0], call.args[1]) for call in service.send_templated_email.await_args_list
+    ]
+    assert (EmailTemplateSlug.FAM_02.value, "family@example.com") in slugs_and_recipients
+    assert EmailTemplateSlug.FD_04.value not in [slug for slug, _ in slugs_and_recipients]
+
+
+@pytest.mark.asyncio
 async def test_list_email_templates_returns_all():
-    templates = [make_template(slug="order_created_buyer"), make_template(slug="order_created_vendor")]
+    templates = [make_template(slug="pur-01"), make_template(slug="ven-03")]
     service = MagicMock()
     service.list = AsyncMock(return_value=templates)
 
@@ -479,7 +520,7 @@ async def test_list_email_templates_returns_all():
         )
 
     assert len(result) == 2
-    assert result[0].slug == "order_created_buyer"
+    assert result[0].slug == "pur-01"
 
 
 @pytest.mark.asyncio
@@ -504,9 +545,9 @@ async def test_update_email_template_not_found():
 @pytest.mark.asyncio
 async def test_preview_email_template_uses_sample_context():
     template = make_template(
-        slug=EmailTemplateSlug.COLLECTION_CREATED_FAMILY_ADMIN.value,
-        subject="Created: {{ collection.name }}",
-        body="<p>{{ collection.link }}</p>",
+        slug=EmailTemplateSlug.FAM_01.value,
+        subject="Created: {{ deceased_name }}",
+        body="<p>{{ family_collection_link }}</p>",
     )
     service = MagicMock()
     service.get_by_slug = AsyncMock(return_value=template)
@@ -516,11 +557,144 @@ async def test_preview_email_template_uses_sample_context():
 
     with patch("app.api.email_templates.EmailTemplateService", return_value=service):
         result = await email_templates_api.preview_email_template(
-            slug=EmailTemplateSlug.COLLECTION_CREATED_FAMILY_ADMIN.value,
+            slug=EmailTemplateSlug.FAM_01.value,
             payload=EmailTemplatePreviewRequest(context=None),
             db=AsyncMock(),
             current_user=make_user(),
         )
 
-    assert "In Memory of John" in result.subject
-    assert "http://localhost:3000/w/abc123" in result.body
+    assert "John Doe" in result.subject
+    assert "https://zendora.gift/w/abc123" in result.body
+
+
+@pytest.mark.asyncio
+async def test_preview_email_template_uses_unsaved_copy():
+    template = make_template(
+        slug=EmailTemplateSlug.FAM_01.value,
+        subject="Created: {{ deceased_name }}",
+        body="<p>{{ family_collection_link }}</p>",
+    )
+    service = MagicMock()
+    service.get_by_slug = AsyncMock(return_value=template)
+    service.render = EmailTemplateService(AsyncMock()).render
+
+    from unittest.mock import patch
+
+    with patch("app.api.email_templates.EmailTemplateService", return_value=service):
+        result = await email_templates_api.preview_email_template(
+            slug=EmailTemplateSlug.FAM_01.value,
+            payload=EmailTemplatePreviewRequest(
+                context=None,
+                subject="Draft {{ deceased_name }}",
+                body="<p>Unsaved {{ family_collection_link }}</p>",
+            ),
+            db=AsyncMock(),
+            current_user=make_user(),
+        )
+
+    assert result.subject == "Draft John Doe"
+    assert "Unsaved https://zendora.gift/w/abc123" in result.body
+
+
+def test_rejected_templates_are_inactive_and_approved_director_copy_matches_spec():
+    by_slug = {row["slug"]: row for row in DEFAULT_EMAIL_TEMPLATES}
+    assert by_slug["fd-07"]["is_active"] is False
+    assert by_slug["fd-08"]["is_active"] is False
+    assert by_slug["fd-01"]["is_active"] is True
+    assert by_slug["fd-01"]["subject"] == "Welcome to Beyond Flowers, {{funeral_home_name}}."
+    assert "beyondflowers@zendora.gift" in by_slug["fd-01"]["body"]
+    assert "https://zendora.gift/sign-in" in by_slug["fd-01"]["body"]
+    assert "Beyond Flowers by Zendora™" in by_slug["fd-09"]["body"]
+
+
+def test_missing_placeholders_do_not_leak_raw_tags():
+    service = EmailTemplateService(AsyncMock())
+    subject, body = service.render(
+        "Hello {{missing_name}}",
+        "<p>{{tracking_link_if_available}}</p>",
+        {},
+    )
+    assert "{{" not in subject
+    assert "{{" not in body
+    assert "Tracking will be shared when it is available." in body
+
+
+def test_gift_type_conditionals_select_one_paragraph():
+    service = EmailTemplateService(AsyncMock())
+    for slug in ("fam-04", "fam-05", "pur-01"):
+        row = next(item for item in DEFAULT_EMAIL_TEMPLATES if item["slug"] == slug)
+        physical = dict(SAMPLE_EMAIL_CONTEXTS[slug])
+        physical["gift_type"] = "physical"
+        _, physical_body = service.render(row["subject"], row["body"], physical)
+        digital = dict(SAMPLE_EMAIL_CONTEXTS[slug])
+        digital["gift_type"] = "digital"
+        _, digital_body = service.render(row["subject"], row["body"], digital)
+        memorial = dict(SAMPLE_EMAIL_CONTEXTS[slug])
+        memorial["gift_type"] = "memorial"
+        _, memorial_body = service.render(row["subject"], row["body"], memorial)
+        assert "Physical:" in physical_body
+        assert "Digital:" not in physical_body
+        assert "Digital:" in digital_body
+        assert "Physical:" not in digital_body
+        assert "Memorial tribute:" in memorial_body
+        assert "Physical:" not in memorial_body
+
+
+@pytest.mark.asyncio
+async def test_rejected_director_templates_are_never_sent():
+    db = AsyncMock()
+    service = EmailService(db)
+    service.send_email = AsyncMock(return_value=True)
+    sent = await service.send_templated_email("fd-07", "director@example.com", {})
+    assert sent is False
+    service.send_email.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_rejected_approval_skips_send_even_if_marked_active():
+    template = make_template(
+        slug=EmailTemplateSlug.FAM_01.value,
+        approval_status="rejected",
+        is_active=True,
+    )
+    db = AsyncMock()
+    service = EmailService(db)
+    service.send_email = AsyncMock(return_value=True)
+    template_service = EmailTemplateService(db)
+    template_service.get_by_slug = AsyncMock(return_value=template)
+
+    from unittest.mock import patch
+
+    with patch("app.services.email_service.EmailTemplateService", return_value=template_service):
+        sent = await service.send_templated_email(
+            EmailTemplateSlug.FAM_01.value,
+            "family@example.com",
+            {},
+        )
+
+    assert sent is False
+    service.send_email.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_personalized_collection_notifies_director_only():
+    collection = SimpleNamespace(
+        id=uuid4(),
+        status="PUBLISHED",
+        title="Memories",
+        public_slug="abc123",
+        description="",
+        family_admin=make_user(email="family@example.com", first_name="Jane", last_name="Family"),
+        director=make_user(email="director@example.com", first_name="Dana", last_name="Director"),
+        funeral_home=None,
+    )
+    service = EmailService(AsyncMock())
+    service.send_templated_email = AsyncMock(return_value=True)
+
+    await service.notify_collection_personalized(collection)
+
+    slugs_and_recipients = [
+        (call.args[0], call.args[1]) for call in service.send_templated_email.await_args_list
+    ]
+    assert slugs_and_recipients == [(EmailTemplateSlug.FD_04.value, "director@example.com")]
+    assert EmailTemplateSlug.FAM_02.value not in [slug for slug, _ in slugs_and_recipients]

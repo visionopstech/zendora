@@ -9,8 +9,10 @@ from app.schemas.email_template import (
     EmailTemplatePreviewRequest,
     EmailTemplatePreviewResponse,
     EmailTemplateResponse,
+    EmailTemplateTestResponse,
     EmailTemplateUpdate,
 )
+from app.services.email_service import EmailService
 from app.services.email_template_defaults import SAMPLE_EMAIL_CONTEXTS
 from app.services.email_template_service import EmailTemplateService
 
@@ -62,6 +64,7 @@ async def update_email_template(
             body=payload.body,
             description=payload.description,
             is_active=payload.is_active,
+            approval_status=payload.approval_status,
         )
         await db.commit()
         return EmailTemplateResponse.model_validate(template)
@@ -88,5 +91,28 @@ async def preview_email_template(
             detail="Email template not found",
         )
     context = payload.context if payload.context else SAMPLE_EMAIL_CONTEXTS.get(slug, {})
-    subject, body = service.render(template.subject, template.body, context)
+    subject_src = payload.subject if payload.subject is not None else template.subject
+    body_src = payload.body if payload.body is not None else template.body
+    subject, body = service.render(subject_src, body_src, context)
     return EmailTemplatePreviewResponse(subject=subject, body=body)
+
+
+@router.post("/{slug}/test", response_model=EmailTemplateTestResponse)
+async def send_test_email_template(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_super_admin),
+):
+    """Send a sample rendering of the template to the signed-in super admin."""
+    service = EmailTemplateService(db)
+    template = await service.get_by_slug(slug)
+    if not template:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Email template not found",
+        )
+    context = SAMPLE_EMAIL_CONTEXTS.get(slug, {})
+    subject, body = service.render(template.subject, template.body, context)
+    email_service = EmailService(db)
+    sent = await email_service.send_email(current_user.email, f"[Test] {subject}", body)
+    return EmailTemplateTestResponse(sent=sent, to_email=current_user.email)

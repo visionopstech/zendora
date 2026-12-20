@@ -169,6 +169,14 @@ async def _mark_pending_order_failed(
     await order_service.mark_as_failed(order.id)
     await db.commit()
     logger.info("Order %s marked as failed (%s)", order.id, reason)
+    try:
+        from app.services.email_service import EmailService
+
+        failed_order = await order_service.get_by_id(order.id, load_products=True)
+        if failed_order:
+            await EmailService(db).notify_payment_failed(failed_order)
+    except Exception:
+        logger.exception("Failed to send payment-failed emails for order %s", order.id)
     return True
 
 

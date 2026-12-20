@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 from typing import Optional
@@ -35,6 +35,7 @@ router = APIRouter()
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     user_data: UserCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_super_admin)
 ):
@@ -62,7 +63,26 @@ async def create_user(
         )
         
         await db.commit()
-        
+        from app.services.email_service import run_with_email_service
+
+        user_id = user.id
+        user_role = user.role
+        user_password = user_data.password
+
+        async def _notify(email_service):
+            from app.services.user_service import UserService
+
+            loaded = await UserService(email_service.db).get_by_id(user_id)
+            if not loaded:
+                return
+            if user_role == UserRole.DIRECTOR.value:
+                await email_service.notify_director_created(loaded, user_password)
+            elif user_role == UserRole.VENDOR.value:
+                await email_service.notify_vendor_user_created(loaded, user_password)
+            elif user_role == UserRole.FAMILY_ADMIN.value:
+                await email_service.send_family_admin_credentials_email(loaded, user_password)
+
+        background_tasks.add_task(run_with_email_service, _notify)
         return UserResponse.model_validate(user)
     except ConflictError as e:
         raise HTTPException(

@@ -188,9 +188,9 @@ async def test_forgot_password_queues_email_for_active_user(monkeypatch):
     assert decode_password_reset_token(result.debug_token)["sub"] == str(user.id)
     assert len(tasks.tasks) == 1
     task = tasks.tasks[0]
-    assert task.args[0] == user.email
-    assert task.args[1] == user.display_name
-    assert f"/reset-password?token={result.debug_token}" in task.args[2]
+    from app.services.email_service import run_with_email_service
+
+    assert task.func is run_with_email_service
 
 
 @pytest.mark.asyncio
@@ -303,7 +303,7 @@ async def test_password_reset_email_contains_link(monkeypatch):
 
     assert sent is True
     assert captured["to_email"] == "family@example.com"
-    assert "Reset your Zendora password" in captured["subject"]
+    assert "Reset your Beyond Flowers password" in captured["subject"]
     assert "http://localhost:3000/reset-password?token=abc" in captured["html_content"]
     assert "Fam Admin" in captured["html_content"]
-    assert "expires in 1 hour" in captured["html_content"]
+    assert "in 1 hour" in captured["html_content"]

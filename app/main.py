@@ -30,6 +30,14 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("🚀 Zendora API starting up...")
     logger.info(f"Environment: {settings.environment}")
+    try:
+        from app.core.database import AsyncSessionLocal
+        from app.services.email_template_service import ensure_default_email_templates
+
+        async with AsyncSessionLocal() as db:
+            await ensure_default_email_templates(db)
+    except Exception:
+        logger.exception("Could not ensure default email templates")
     yield
     # Shutdown
     logger.info("👋 Zendora API shutting down...")
@@ -46,11 +54,30 @@ app = FastAPI(
     openapi_url=None,
 )
 
+def _cors_allow_origins() -> list[str]:
+    """Browsers reject credentialed calls when Allow-Origin is *."""
+    origins = [origin.rstrip("/") for origin in settings.cors_origins if origin]
+    if origins != ["*"]:
+        return origins
+    if settings.is_production:
+        return origins
+    local_origins = {
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3039",
+        "http://127.0.0.1:3039",
+        settings.frontend_url.rstrip("/"),
+    }
+    return sorted(origin for origin in local_origins if origin)
+
+
+_cors_origins = _cors_allow_origins()
+
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=False,
+    allow_origins=_cors_origins,
+    allow_credentials=_cors_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
