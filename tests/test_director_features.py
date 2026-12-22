@@ -36,7 +36,6 @@ from app.services.director_statistics_service import (
 )
 from app.services.director_status_service import DirectorStatusService
 from app.services.gift_collection_service import (
-    MAX_COLLECTIONS_PER_DIRECTOR,
     MAX_PUBLISHED_PER_DIRECTOR,
     GiftCollectionService,
 )
@@ -176,10 +175,10 @@ def test_main_director_can_read_home_family_but_other_cannot():
 
 
 @pytest.mark.asyncio
-async def test_create_rejects_sixth_collection_for_director():
+async def test_create_rejects_fourth_published_collection_for_director():
     service = GiftCollectionService(AsyncMock())
     service.is_main_director = AsyncMock(return_value=False)
-    service.count_by_director = AsyncMock(return_value=MAX_COLLECTIONS_PER_DIRECTOR)
+    service.count_by_director = AsyncMock(return_value=MAX_PUBLISHED_PER_DIRECTOR)
 
     with pytest.raises(ConflictError) as exc:
         await service.create(
@@ -188,17 +187,64 @@ async def test_create_rejects_sixth_collection_for_director():
             director_id=uuid4(),
         )
 
-    assert "at most 5" in str(exc.value)
+    assert "at most 3" in str(exc.value)
+    service.count_by_director.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_create_allows_director_when_under_published_limit():
+    service = GiftCollectionService(AsyncMock())
+    service.is_main_director = AsyncMock(return_value=False)
+    service.count_by_director = AsyncMock(return_value=MAX_PUBLISHED_PER_DIRECTOR - 1)
+    service._assert_slug_available = AsyncMock(return_value=None)
+    service.db.add = lambda _collection: None
+    service.db.flush = AsyncMock()
+    service.db.refresh = AsyncMock()
+    service.db.get = AsyncMock(return_value=None)
+
+    collection = await service.create(
+        family_admin_id=uuid4(),
+        public_slug="memorial-smith",
+        director_id=uuid4(),
+    )
+
+    assert collection.director_id is not None
 
 
 @pytest.mark.asyncio
 async def test_main_director_is_exempt_from_collection_limits():
     service = GiftCollectionService(AsyncMock())
     service.is_main_director = AsyncMock(return_value=True)
-    service.count_by_director = AsyncMock(return_value=MAX_COLLECTIONS_PER_DIRECTOR)
+    service.count_by_director = AsyncMock(return_value=MAX_PUBLISHED_PER_DIRECTOR)
 
     director_id = uuid4()
     await service.assert_director_capacity(director_id, published=True)
+
+    service.count_by_director.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_super_admin_skips_director_collection_limits():
+    service = GiftCollectionService(AsyncMock())
+    service.is_main_director = AsyncMock(return_value=False)
+    service.count_by_director = AsyncMock(return_value=MAX_PUBLISHED_PER_DIRECTOR)
+
+    director_id = uuid4()
+    await service.assert_director_capacity(
+        director_id, published=True, enforce_director_limits=False
+    )
+
+    service.count_by_director.assert_not_awaited()
+    service.is_main_director.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_draft_capacity_skips_published_director_limit():
+    service = GiftCollectionService(AsyncMock())
+    service.is_main_director = AsyncMock(return_value=False)
+    service.count_by_director = AsyncMock(return_value=MAX_PUBLISHED_PER_DIRECTOR)
+
+    await service.assert_director_capacity(uuid4(), published=False)
 
     service.count_by_director.assert_not_awaited()
 
@@ -226,7 +272,7 @@ async def test_publish_rejects_fourth_published_collection_for_director():
 @pytest.mark.asyncio
 async def test_create_without_director_skips_director_collection_limit():
     service = GiftCollectionService(AsyncMock())
-    service.count_by_director = AsyncMock(return_value=MAX_COLLECTIONS_PER_DIRECTOR)
+    service.count_by_director = AsyncMock(return_value=MAX_PUBLISHED_PER_DIRECTOR)
     service._assert_slug_available = AsyncMock(return_value=None)
     service.db.add = lambda _collection: None
     service.db.flush = AsyncMock()

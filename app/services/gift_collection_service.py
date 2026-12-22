@@ -24,7 +24,6 @@ from app.schemas.gift_collection import (
 )
 from app.services.product_service import ProductService
 
-MAX_COLLECTIONS_PER_DIRECTOR = 5
 MAX_PUBLISHED_PER_DIRECTOR = 3
 _SLUG_ALPHABET = string.ascii_lowercase + string.digits
 
@@ -210,15 +209,20 @@ class GiftCollectionService:
         return result.scalar_one_or_none()
 
     async def assert_director_capacity(
-        self, director_id: UUID, *, published: bool = True
+        self,
+        director_id: UUID,
+        *,
+        published: bool = True,
+        enforce_director_limits: bool = True,
     ) -> None:
         """
         Raise ConflictError when a director cannot take one more collection.
 
-        Applies the same limits as the regular create/publish flow: a total cap
-        and, for published collections, a published cap.
+        Limits apply to published collections only. Super admins skip these
+        caps; main directors are already exempt inside the limit checks.
         """
-        await self._assert_director_collection_limit(director_id)
+        if not enforce_director_limits:
+            return
         if published:
             await self._assert_director_published_limit(director_id)
 
@@ -266,16 +270,6 @@ class GiftCollectionService:
         )
         return result.first() is not None
 
-    async def _assert_director_collection_limit(self, director_id: UUID) -> None:
-        """Main directors are exempt from the per-director collection caps."""
-        if await self.is_main_director(director_id):
-            return
-        total = await self.count_by_director(director_id)
-        if total >= MAX_COLLECTIONS_PER_DIRECTOR:
-            raise ConflictError(
-                f"A director can have at most {MAX_COLLECTIONS_PER_DIRECTOR} gift collections"
-            )
-
     async def _assert_director_published_limit(self, director_id: UUID) -> None:
         """Main directors are exempt from the per-director published caps."""
         if await self.is_main_director(director_id):
@@ -303,10 +297,11 @@ class GiftCollectionService:
         secondary_color: Optional[str] = None,
         delivery_address: Optional[dict] = None,
         preferred_delivery_location: Optional[str] = None,
+        enforce_director_limits: bool = True,
     ) -> GiftCollection:
         """Create a new gift collection with a user-chosen public slug."""
-        if director_id:
-            await self._assert_director_collection_limit(director_id)
+        if director_id and enforce_director_limits:
+            await self._assert_director_published_limit(director_id)
         await self._assert_slug_available(public_slug)
 
         if preferred_delivery_location is None:
@@ -349,6 +344,7 @@ class GiftCollectionService:
         override_fields: set[str],
         funeral_home_id: Optional[UUID] = None,
         source_default_collection_id: Optional[UUID] = None,
+        enforce_director_limits: bool = True,
     ) -> GiftCollection:
         """Create a collection by copying a default collection and applying overrides."""
 
@@ -376,6 +372,7 @@ class GiftCollectionService:
             funeral_home_id=funeral_home_id,
             source_default_collection_id=source_default_collection_id,
             payload=final_payload,
+            enforce_director_limits=enforce_director_limits,
         )
     
     async def update(
@@ -423,7 +420,13 @@ class GiftCollectionService:
         
         return collection
     
-    async def publish(self, gift_collection_id: UUID, family_admin_id: UUID) -> GiftCollection:
+    async def publish(
+        self,
+        gift_collection_id: UUID,
+        family_admin_id: UUID,
+        *,
+        enforce_director_limits: bool = True,
+    ) -> GiftCollection:
         """
         Publish a gift collection.
         Enforces the rule: one published collection per family admin.
@@ -446,7 +449,7 @@ class GiftCollectionService:
                 "Please unpublish it before publishing another."
             )
 
-        if collection.director_id:
+        if collection.director_id and enforce_director_limits:
             await self._assert_director_published_limit(collection.director_id)
         
         collection.status = GiftCollectionStatus.PUBLISHED.value
@@ -539,6 +542,7 @@ class GiftCollectionService:
         secondary_color: Optional[str] = None,
         delivery_address: Optional[dict] = None,
         preferred_delivery_location: Optional[str] = None,
+        enforce_director_limits: bool = True,
     ) -> GiftCollection:
         """Create a new collection and add gifts in one operation."""
         collection = await self.create(
@@ -555,6 +559,7 @@ class GiftCollectionService:
             secondary_color=secondary_color,
             delivery_address=delivery_address,
             preferred_delivery_location=preferred_delivery_location,
+            enforce_director_limits=enforce_director_limits,
         )
         
         if products:
@@ -610,6 +615,7 @@ class GiftCollectionService:
         payload: dict[str, Any],
         funeral_home_id: Optional[UUID] = None,
         source_default_collection_id: Optional[UUID] = None,
+        enforce_director_limits: bool = True,
     ) -> GiftCollection:
         """Create a collection from a prepared payload."""
 
@@ -633,6 +639,7 @@ class GiftCollectionService:
                 preferred_delivery_location=payload.get(
                     "preferred_delivery_location"
                 ),
+                enforce_director_limits=enforce_director_limits,
             )
 
         return await self.create(
@@ -649,6 +656,7 @@ class GiftCollectionService:
             secondary_color=payload.get("secondary_color"),
             delivery_address=payload.get("delivery_address"),
             preferred_delivery_location=payload.get("preferred_delivery_location"),
+            enforce_director_limits=enforce_director_limits,
         )
 
     @staticmethod

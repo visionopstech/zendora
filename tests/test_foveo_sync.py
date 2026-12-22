@@ -41,7 +41,6 @@ from app.services.default_gift_collection_service import DefaultGiftCollectionSe
 from app.services.foveo_sync_service import FoveoSyncService
 from app.services.gift_collection_service import (
     GiftCollectionService,
-    MAX_COLLECTIONS_PER_DIRECTOR,
     MAX_PUBLISHED_PER_DIRECTOR,
 )
 from app.services.user_management_service import UserManagementService
@@ -1175,7 +1174,7 @@ async def test_main_director_is_exempt_from_collection_limits():
     service = _service()
     await service.sync(_payload())
     main = next(u for u in service.db.users if u.foveo_user_id == 10)
-    for index in range(MAX_COLLECTIONS_PER_DIRECTOR):
+    for index in range(MAX_PUBLISHED_PER_DIRECTOR):
         service.db.collections.append(
             GiftCollection(
                 id=uuid4(),
@@ -1223,10 +1222,10 @@ async def test_stream_collection_owned_by_other_family_is_not_reassigned():
 
 
 @pytest.mark.asyncio
-async def test_director_total_limit_blocks_new_collection():
+async def test_director_draft_collections_do_not_block_new_collection():
     service = _service()
     director_id = uuid4()
-    for index in range(MAX_COLLECTIONS_PER_DIRECTOR):
+    for index in range(MAX_PUBLISHED_PER_DIRECTOR + 2):
         service.db.collections.append(
             GiftCollection(
                 id=uuid4(),
@@ -1245,9 +1244,8 @@ async def test_director_total_limit_blocks_new_collection():
     result = await service.sync(
         _stream_payload(event_id=uuid4(), stream_director=stream_director)
     )
-    assert result.collection.status == FoveoEntityStatus.CONFLICT
-    assert "at most" in result.collection.detail
-    assert len(service.db.collections) == MAX_COLLECTIONS_PER_DIRECTOR
+    assert result.collection.status == FoveoEntityStatus.CREATED
+    assert len(service.db.collections) == MAX_PUBLISHED_PER_DIRECTOR + 3
 
 
 @pytest.mark.asyncio

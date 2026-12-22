@@ -249,6 +249,8 @@ async def create_gift_collection(
             collection_data.preferred_delivery_location
         )
 
+        enforce_director_limits = current_user.role != UserRole.SUPER_ADMIN.value
+
         if collection_data.default_collection_id:
             default_collection = await _resolve_default_collection(
                 default_service,
@@ -278,6 +280,7 @@ async def create_gift_collection(
                     "products": products,
                 },
                 override_fields=set(collection_data.model_fields_set),
+                enforce_director_limits=enforce_director_limits,
             )
         elif products:
             collection = await collection_service.create_with_products(
@@ -294,6 +297,7 @@ async def create_gift_collection(
                 secondary_color=collection_data.secondary_color,
                 delivery_address=delivery_address,
                 preferred_delivery_location=preferred_delivery_location,
+                enforce_director_limits=enforce_director_limits,
             )
         else:
             collection = await collection_service.create(
@@ -309,6 +313,7 @@ async def create_gift_collection(
                 secondary_color=collection_data.secondary_color,
                 delivery_address=delivery_address,
                 preferred_delivery_location=preferred_delivery_location,
+                enforce_director_limits=enforce_director_limits,
             )
 
         await db.commit()
@@ -569,7 +574,11 @@ async def publish_gift_collection(
         )
 
     try:
-        await service.publish(gift_collection_id, family_admin_id)
+        await service.publish(
+            gift_collection_id,
+            family_admin_id,
+            enforce_director_limits=current_user.role != UserRole.SUPER_ADMIN.value,
+        )
         await db.commit()
 
         collection = await service.get_by_id(gift_collection_id, load_products=True)
