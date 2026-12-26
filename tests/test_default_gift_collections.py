@@ -689,6 +689,34 @@ async def test_super_admin_can_include_inactive_defaults(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_super_admin_can_filter_defaults_by_zendora_scope(monkeypatch):
+    db = SimpleNamespace()
+    current_user = make_user(UserRole.SUPER_ADMIN)
+    service = SimpleNamespace(
+        list_collections=AsyncMock(return_value=([], 0)),
+        can_manage_owner=AsyncMock(return_value=True),
+    )
+    pagination = make_pagination()
+
+    monkeypatch.setattr(
+        default_collections_api, "DefaultGiftCollectionService", lambda _: service
+    )
+
+    await default_collections_api.list_default_gift_collections(
+        owner_scope=DefaultCollectionScope.ZENDORA,
+        funeral_home_id=None,
+        owner_user_id=None,
+        include_inactive=True,
+        search=None,
+        pagination=pagination,
+        db=db,
+        current_user=current_user,
+    )
+
+    assert service.list_collections.await_args.kwargs["owner_scope"] == DefaultCollectionScope.ZENDORA
+
+
+@pytest.mark.asyncio
 async def test_director_cannot_modify_inherited_default(monkeypatch):
     db = SimpleNamespace()
     current_user = make_user(UserRole.DIRECTOR, funeral_home_id=uuid4())
