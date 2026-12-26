@@ -6,7 +6,7 @@ from typing import List
 from app.core.database import get_db
 from app.models.user import User, UserRole
 from app.dependencies.auth import require_super_admin, require_vendor_with_entity
-from app.schemas.vendor import VendorCreate, VendorUpdate, VendorResponse
+from app.schemas.vendor import VendorCreate, VendorUpdate, VendorResponse, to_vendor_response
 from app.services.vendor_service import VendorService
 from app.core.exceptions import ConflictError, NotFoundException
 
@@ -28,7 +28,7 @@ async def get_my_vendor(
             detail="Vendor not found"
         )
     
-    return VendorResponse.model_validate(vendor)
+    return to_vendor_response(vendor)
 
 
 @router.post("", response_model=VendorResponse, status_code=status.HTTP_201_CREATED)
@@ -70,7 +70,8 @@ async def create_vendor(
             )
 
         background_tasks.add_task(run_with_email_service, _notify)
-        return VendorResponse.model_validate(vendor)
+        vendor = await vendor_service.get_by_id(vendor.id)
+        return to_vendor_response(vendor)
     except ConflictError as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -88,7 +89,7 @@ async def list_vendors(
     vendor_service = VendorService(db)
     vendors = await vendor_service.get_all(include_inactive=include_inactive)
     
-    return [VendorResponse.model_validate(v) for v in vendors]
+    return [to_vendor_response(v) for v in vendors]
 
 
 @router.get("/{vendor_id}", response_model=VendorResponse)
@@ -107,7 +108,7 @@ async def get_vendor(
             detail="Vendor not found"
         )
     
-    return VendorResponse.model_validate(vendor)
+    return to_vendor_response(vendor)
 
 
 @router.put("/{vendor_id}", response_model=VendorResponse)
@@ -131,8 +132,8 @@ async def update_vendor(
         )
         
         await db.commit()
-        
-        return VendorResponse.model_validate(vendor)
+        vendor = await vendor_service.get_by_id(vendor_id)
+        return to_vendor_response(vendor)
     except NotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from uuid import UUID
 from typing import Optional, List
 
@@ -18,13 +19,15 @@ class VendorService:
     async def get_by_id(self, vendor_id: UUID) -> Optional[Vendor]:
         """Get vendor by ID."""
         result = await self.db.execute(
-            select(Vendor).where(Vendor.id == vendor_id)
+            select(Vendor)
+            .options(selectinload(Vendor.vendor_users))
+            .where(Vendor.id == vendor_id)
         )
         return result.scalar_one_or_none()
     
     async def get_all(self, include_inactive: bool = False) -> List[Vendor]:
         """Get all vendors."""
-        query = select(Vendor)
+        query = select(Vendor).options(selectinload(Vendor.vendor_users))
         
         if not include_inactive:
             query = query.where(Vendor.is_active == True)

@@ -38,9 +38,26 @@ class VendorResponse(VendorBase):
     id: UUID
     is_active: bool
     created_at: datetime
+    email: Optional[str] = None
     
     class Config:
         from_attributes = True
+
+
+def vendor_login_email(vendor) -> Optional[str]:
+    """Return the vendor login user's email, if one is linked."""
+    users = getattr(vendor, "vendor_users", None) or []
+    for user in users:
+        email = getattr(user, "email", None)
+        if email:
+            return email
+    return None
+
+
+def to_vendor_response(vendor) -> VendorResponse:
+    """Serialize a vendor, including the login email when available."""
+    payload = VendorResponse.model_validate(vendor)
+    return payload.model_copy(update={"email": vendor_login_email(vendor)})
 
 
 class VendorDashboardStats(BaseModel):
