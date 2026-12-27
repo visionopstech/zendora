@@ -2,6 +2,11 @@
 from app.models.user import User, UserRole
 from app.models.funeral_home import FuneralHome
 from app.models.foveo_sync_event import FoveoSyncEvent
+from app.models.foveo_outbound_event import (
+    FoveoOutboundEvent,
+    FoveoOutboundEventStatus,
+    FoveoOutboundEventType,
+)
 from app.models.vendor import Vendor
 from app.models.product import Product, ProductImage, ProductVendor
 from app.models.gift_collection import (
@@ -32,6 +37,9 @@ __all__ = [
     "UserRole",
     "FuneralHome",
     "FoveoSyncEvent",
+    "FoveoOutboundEvent",
+    "FoveoOutboundEventStatus",
+    "FoveoOutboundEventType",
     "Vendor",
     "Product",
     "ProductImage",

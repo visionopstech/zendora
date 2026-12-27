@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # Foveo sync (disabled when the shared secret is unset)
     foveo_sync_secret: Optional[str] = None
     foveo_placeholder_email_domains: list[str] = ["foveo.org"]
+    # Zendora → Foveo collection lifecycle callbacks. Both URL and secret must be set.
+    foveo_api_base_url: Optional[str] = None
+    foveo_collection_events_path: str = "/v1/str/zendora/collections/events/"
+    foveo_http_timeout_seconds: float = 10.0
 
     # Google Geocoding (used only by Celery workers for Foveo addresses)
     google_geocoding_api_key: Optional[str] = None

@@ -21,6 +21,7 @@ from app.schemas.user import (
 from app.services.director_scope import is_main_director
 from app.services.director_statistics_service import DirectorStatisticsService
 from app.services.director_status_service import DirectorStatusService
+from app.services.foveo_outbound_service import enqueue_foveo_outbound_delivery
 from app.services.user_management_service import UserManagementService
 
 router = APIRouter()
@@ -270,6 +271,7 @@ async def delete_director(
     try:
         await service.delete_director(user_id, actor=current_user)
         await db.commit()
+        enqueue_foveo_outbound_delivery()
     except NotFoundException as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except ConflictError as e:

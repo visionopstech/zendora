@@ -20,6 +20,7 @@ from app.schemas.user import (
     UserManagementUpdate,
     UserResponse,
 )
+from app.services.foveo_outbound_service import enqueue_foveo_outbound_delivery
 from app.services.user_management_service import UserManagementService
 from app.services.user_service import UserService
 from app.core.exceptions import (
@@ -346,6 +347,7 @@ async def delete_user(
     try:
         await user_service.delete(user_id, actor=current_user)
         await db.commit()
+        enqueue_foveo_outbound_delivery()
     except NotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

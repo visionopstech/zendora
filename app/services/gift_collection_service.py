@@ -22,6 +22,7 @@ from app.schemas.gift_collection import (
     PUBLIC_SLUG_MIN_LENGTH,
     public_slug_from_title,
 )
+from app.services.foveo_outbound_service import FoveoOutboundService
 from app.services.product_service import ProductService
 
 MAX_PUBLISHED_PER_DIRECTOR = 3
@@ -452,12 +453,31 @@ class GiftCollectionService:
         if collection.director_id and enforce_director_limits:
             await self._assert_director_published_limit(collection.director_id)
         
+        was_inactive = collection.status != GiftCollectionStatus.PUBLISHED.value
         collection.status = GiftCollectionStatus.PUBLISHED.value
         collection.published_at = datetime.utcnow()
         
         await self.db.flush()
+        if was_inactive:
+            await FoveoOutboundService(self.db).record_collection_active(collection)
         await self.db.refresh(collection)
         
+        return collection
+
+    async def deactivate(self, gift_collection_id: UUID) -> GiftCollection:
+        """Unpublish a gift collection so its public page is no longer available."""
+        collection = await self.get_by_id(gift_collection_id)
+
+        if not collection:
+            raise NotFoundException("Gift collection not found")
+
+        if collection.status != GiftCollectionStatus.PUBLISHED.value:
+            return collection
+
+        collection.status = GiftCollectionStatus.DRAFT.value
+        await self.db.flush()
+        await FoveoOutboundService(self.db).record_collection_inactive(collection)
+        await self.db.refresh(collection)
         return collection
     
     async def add_product(
@@ -717,7 +737,8 @@ class GiftCollectionService:
         
         if not collection:
             raise NotFoundException("Gift collection not found")
-        
+
+        await FoveoOutboundService(self.db).record_collection_deleted(collection)
         await self.db.delete(collection)
         await self.db.flush()
     

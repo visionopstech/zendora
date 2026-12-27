@@ -7,6 +7,7 @@ import json
 from app.models.user import User, UserRole
 from app.models.funeral_home import FuneralHome
 from app.models.foveo_sync_event import FoveoSyncEvent
+from app.models.foveo_outbound_event import FoveoOutboundEvent
 from app.models.vendor import Vendor
 from app.models.product import Product, ProductImage, ProductVendor
 from app.models.gift_collection import GiftCollection, GiftCollectionProduct, GiftCollectionStatus
@@ -986,6 +987,75 @@ class FoveoSyncEventAdmin(ModelView, model=FoveoSyncEvent):
         FoveoSyncEvent.received_at: "Received At",
         FoveoSyncEvent.foveo_stream_id: "Foveo Stream ID",
         FoveoSyncEvent.result: "Result",
+    }
+
+    can_create = False
+    can_edit = False
+    can_delete = False
+    can_view_details = True
+    can_export = True
+
+    page_size = 50
+    page_size_options = [25, 50, 100, 200]
+
+
+class FoveoOutboundEventAdmin(ModelView, model=FoveoOutboundEvent):
+    """Read-only audit of Zendora → Foveo collection lifecycle events."""
+
+    name = "Foveo Outbound Event"
+    name_plural = "Foveo Outbound Events"
+    icon = "fa-solid fa-share-from-square"
+
+    column_list = [
+        FoveoOutboundEvent.event_id,
+        FoveoOutboundEvent.event,
+        FoveoOutboundEvent.foveo_stream_id,
+        FoveoOutboundEvent.status,
+        FoveoOutboundEvent.attempts,
+        FoveoOutboundEvent.created_at,
+        FoveoOutboundEvent.delivered_at,
+    ]
+    column_sortable_list = [
+        FoveoOutboundEvent.created_at,
+        FoveoOutboundEvent.status,
+        FoveoOutboundEvent.event,
+    ]
+    column_default_sort = [(FoveoOutboundEvent.created_at, True)]
+    column_filters = [
+        FoveoOutboundEvent.status,
+        FoveoOutboundEvent.event,
+        FoveoOutboundEvent.created_at,
+    ]
+    column_details_list = [
+        FoveoOutboundEvent.event_id,
+        FoveoOutboundEvent.event,
+        FoveoOutboundEvent.foveo_stream_id,
+        FoveoOutboundEvent.status,
+        FoveoOutboundEvent.attempts,
+        FoveoOutboundEvent.last_error,
+        FoveoOutboundEvent.payload,
+        FoveoOutboundEvent.created_at,
+        FoveoOutboundEvent.delivered_at,
+    ]
+
+    column_formatters = {
+        FoveoOutboundEvent.event_id: lambda m, a: format_uuid(m.event_id),
+        FoveoOutboundEvent.created_at: lambda m, a: format_datetime(m.created_at),
+        FoveoOutboundEvent.delivered_at: lambda m, a: (
+            format_datetime(m.delivered_at) if m.delivered_at else ""
+        ),
+    }
+
+    column_labels = {
+        FoveoOutboundEvent.event_id: "Event ID",
+        FoveoOutboundEvent.event: "Event",
+        FoveoOutboundEvent.foveo_stream_id: "Foveo Stream ID",
+        FoveoOutboundEvent.status: "Status",
+        FoveoOutboundEvent.attempts: "Attempts",
+        FoveoOutboundEvent.last_error: "Last Error",
+        FoveoOutboundEvent.payload: "Payload",
+        FoveoOutboundEvent.created_at: "Created At",
+        FoveoOutboundEvent.delivered_at: "Delivered At",
     }
 
     can_create = False

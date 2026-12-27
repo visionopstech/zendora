@@ -19,6 +19,8 @@ from app.models import (  # noqa: F401
     ProductVendor,
     GiftCollection,
     GiftCollectionProduct,
+    FoveoSyncEvent,
+    FoveoOutboundEvent,
     DefaultGiftCollection,
     DefaultGiftCollectionProduct,
     Order,

@@ -34,6 +34,7 @@ from app.services.director_scope import (
     director_can_read_family,
     director_data_scope,
 )
+from app.services.foveo_outbound_service import enqueue_foveo_outbound_delivery
 from app.services.user_service import UserService
 
 router = APIRouter()
@@ -580,6 +581,7 @@ async def publish_gift_collection(
             enforce_director_limits=current_user.role != UserRole.SUPER_ADMIN.value,
         )
         await db.commit()
+        enqueue_foveo_outbound_delivery()
 
         collection = await service.get_by_id(gift_collection_id, load_products=True)
 
@@ -615,6 +617,30 @@ async def delete_gift_collection(
     try:
         await service.delete(gift_collection_id)
         await db.commit()
+        enqueue_foveo_outbound_delivery()
+    except NotFoundException as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+@router.post("/{gift_collection_id}/deactivate", response_model=GiftCollectionResponse)
+async def deactivate_gift_collection(
+    gift_collection_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Unpublish a gift collection. The public page stops working until it is
+    published again. Foveo is notified when the collection is linked to a stream.
+    """
+    service = GiftCollectionService(db)
+    await _load_collection(service, gift_collection_id, current_user)
+
+    try:
+        await service.deactivate(gift_collection_id)
+        await db.commit()
+        enqueue_foveo_outbound_delivery()
+        collection = await service.get_by_id(gift_collection_id, load_products=True)
+        return _build_response(collection)
     except NotFoundException as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 

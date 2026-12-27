@@ -17,6 +17,7 @@ from app.admin.views import (
     OrderProductAdmin,
     BannerPresetAdmin,
     FoveoSyncEventAdmin,
+    FoveoOutboundEventAdmin,
 )
 from app.core.config import settings
 
@@ -59,6 +60,7 @@ def setup_admin(app, engine):
     admin.add_view(OrderProductAdmin)
     admin.add_view(BannerPresetAdmin)
     admin.add_view(FoveoSyncEventAdmin)
+    admin.add_view(FoveoOutboundEventAdmin)
     
     return admin
 

@@ -28,3 +28,10 @@ celery_app.conf.task_routes = {
     "app.tasks.email.*": {"queue": "email"},
     "app.tasks.notifications.*": {"queue": "notifications"},
 }
+
+celery_app.conf.beat_schedule = {
+    "deliver-foveo-outbound-events": {
+        "task": "app.tasks.foveo.deliver_outbound_events",
+        "schedule": 60.0,
+    },
+}

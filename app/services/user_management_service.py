@@ -11,6 +11,7 @@ from app.core.security import hash_password
 from app.core.exceptions import NotFoundException, ConflictError, PermissionDenied
 from app.utils.foveo import FOVEO_PASSWORD_MANAGED_MESSAGE, is_foveo_linked
 from app.services.director_scope import assert_can_delete_director, is_main_director
+from app.services.foveo_outbound_service import FoveoOutboundService
 
 
 class UserManagementService:
@@ -331,6 +332,9 @@ class UserManagementService:
         ):
             user.funeral_home.director_id = None
             await self.db.flush()
+
+        if user.role == UserRole.FAMILY_ADMIN.value:
+            await FoveoOutboundService(self.db).record_deleted_for_family(user.id)
 
         await self.db.delete(user)
         await self.db.flush()
