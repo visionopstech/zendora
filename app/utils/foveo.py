@@ -1,8 +1,6 @@
 import re
 from typing import Optional, Sequence
 
-FOVEO_PASSWORD_MANAGED_MESSAGE = "Password is managed on Foveo"
-
 _PLACEHOLDER_FAMILY_LOCAL = re.compile(r"^family_[a-z]{5}$")
 _TUKIOS_PLACEHOLDER_LOCAL = "tukios_nok"
 

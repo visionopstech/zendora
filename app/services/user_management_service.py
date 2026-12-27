@@ -9,7 +9,6 @@ from app.models.user import User, UserRole
 from app.models.vendor import Vendor
 from app.core.security import hash_password
 from app.core.exceptions import NotFoundException, ConflictError, PermissionDenied
-from app.utils.foveo import FOVEO_PASSWORD_MANAGED_MESSAGE, is_foveo_linked
 from app.services.director_scope import assert_can_delete_director, is_main_director
 from app.services.foveo_outbound_service import FoveoOutboundService
 
@@ -231,13 +230,6 @@ class UserManagementService:
         
         if not user:
             raise NotFoundException("User not found")
-
-        # A Foveo-linked user can receive an admin-set password only as a family admin.
-        if password and is_foveo_linked(user) and (
-            user.role != UserRole.FAMILY_ADMIN.value
-            or role not in (None, UserRole.FAMILY_ADMIN)
-        ):
-            raise PermissionDenied(FOVEO_PASSWORD_MANAGED_MESSAGE)
 
         if email and email != user.email:
             existing_user = await self.get_by_email(email)

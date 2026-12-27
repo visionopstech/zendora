@@ -20,7 +20,6 @@ os.environ.setdefault("SES_FROM_EMAIL", "test@example.com")
 
 from app.api.integrations_foveo import require_foveo_sync_secret, sync_foveo
 from app.core.config import settings
-from app.core.exceptions import PermissionDenied
 from app.core.security import hash_password, verify_password
 from app.models.foveo_sync_event import FoveoSyncEvent
 from app.models.funeral_home import FuneralHome
@@ -45,7 +44,7 @@ from app.services.gift_collection_service import (
 )
 from app.services.user_management_service import UserManagementService
 from app.services.user_service import UserService
-from app.utils.foveo import FOVEO_PASSWORD_MANAGED_MESSAGE, is_placeholder_email
+from app.utils.foveo import is_placeholder_email
 
 DJANGO_HASH = django_pbkdf2_sha256.hash("foveo-password")
 FOVEO_SECRET = "test-foveo-secret"
@@ -787,15 +786,37 @@ async def test_password_change_allowed_for_linked_user():
 
 
 @pytest.mark.asyncio
+async def test_linked_user_can_change_own_password():
+    user = SimpleNamespace(
+        id=uuid4(),
+        email="director@acme.com",
+        password_hash=DJANGO_HASH,
+        foveo_user_id=10,
+    )
+    service = UserService(AsyncMock())
+    service.get_by_id = AsyncMock(return_value=user)
+
+    await service.change_own_password(
+        user.id,
+        current_password="foveo-password",
+        new_password="new-password",
+    )
+
+    assert verify_password("new-password", user.password_hash)
+    assert not verify_password("foveo-password", user.password_hash)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("current_role", "requested_role"),
+    "current_role",
     [
-        (UserRole.DIRECTOR, None),
-        (UserRole.DIRECTOR, UserRole.FAMILY_ADMIN),
-        (UserRole.FAMILY_ADMIN, UserRole.SUPER_ADMIN),
+        UserRole.DIRECTOR,
+        UserRole.FAMILY_ADMIN,
+        UserRole.VENDOR,
+        UserRole.SUPER_ADMIN,
     ],
 )
-async def test_admin_password_update_blocked_for_other_linked_roles(current_role, requested_role):
+async def test_admin_password_update_allowed_for_linked_users(current_role):
     user = SimpleNamespace(
         id=uuid4(),
         email="director@acme.com",
@@ -817,11 +838,13 @@ async def test_admin_password_update_blocked_for_other_linked_roles(current_role
     db.execute = AsyncMock(return_value=result)
     service = UserManagementService(db)
     service.get_by_id = AsyncMock(return_value=user)
-    with pytest.raises(PermissionDenied, match=FOVEO_PASSWORD_MANAGED_MESSAGE):
-        await service.update(user_id=user.id, password="new-password", role=requested_role)
+
+    await service.update(user_id=user.id, password="new-password")
+
     assert user.role == current_role.value
-    assert user.password_hash == DJANGO_HASH
-    db.flush.assert_not_awaited()
+    assert verify_password("new-password", user.password_hash)
+    assert not verify_password("foveo-password", user.password_hash)
+    db.flush.assert_awaited()
 
 
 @pytest.mark.asyncio
