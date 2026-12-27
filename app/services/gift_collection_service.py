@@ -25,7 +25,7 @@ from app.schemas.gift_collection import (
 from app.services.foveo_outbound_service import FoveoOutboundService
 from app.services.product_service import ProductService
 
-MAX_PUBLISHED_PER_DIRECTOR = 3
+MAX_PUBLISHED_PER_DIRECTOR = 50
 _SLUG_ALPHABET = string.ascii_lowercase + string.digits
 
 
