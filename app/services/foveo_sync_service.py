@@ -207,6 +207,8 @@ class FoveoSyncService:
         Created from a default collection with a public slug derived from the
         collection title (lowercased; ``-x`` suffix on collision). Never deletes
         or re-owns a collection; an existing one only follows its director.
+        Stream sync does not republish an inactive collection. After a Zendora
+        delete, the next stream sync creates a new collection for that stream.
         """
         if (
             family_user is None

@@ -1430,3 +1430,41 @@ async def test_replayed_event_does_not_create_second_collection():
     second = await service.sync(payload)
     assert second.model_dump() == first.model_dump()
     assert len(service.db.collections) == 1
+
+
+@pytest.mark.asyncio
+async def test_stream_sync_does_not_reactivate_inactive_collection():
+    service = _service()
+    await service.sync(_stream_payload())
+    collection = service.db.collections[0]
+    collection.status = GiftCollectionStatus.DRAFT.value
+    original_id = collection.id
+
+    result = await service.sync(
+        _stream_payload(event_id=uuid4(), event=FoveoEventType.STREAM_UPDATED)
+    )
+
+    assert result.collection.id == original_id
+    assert service.db.collections[0].id == original_id
+    assert service.db.collections[0].status == GiftCollectionStatus.DRAFT.value
+    assert len(service.db.collections) == 1
+
+
+@pytest.mark.asyncio
+async def test_resync_after_delete_creates_new_collection():
+    service = _service()
+    first = await service.sync(_stream_payload())
+    original_id = first.collection.id
+    service.db.collections.clear()
+
+    second = await service.sync(
+        _stream_payload(event_id=uuid4(), event=FoveoEventType.STREAM_UPDATED)
+    )
+
+    assert second.collection.status == FoveoEntityStatus.CREATED
+    assert second.collection.id != original_id
+    assert len(service.db.collections) == 1
+    assert service.db.collections[0].id == second.collection.id
+    assert service.db.collections[0].foveo_stream_id == 123
+
+

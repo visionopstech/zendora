@@ -16,7 +16,12 @@ from app.models.gift_collection import (
 from app.models.funeral_home import FuneralHome
 from app.models.product import Product
 from app.models.user import User
-from app.core.exceptions import NotFoundException, ConflictError, PermissionDenied
+from app.core.exceptions import (
+    NotFoundException,
+    ConflictError,
+    PermissionDenied,
+    ValidationError,
+)
 from app.schemas.gift_collection import (
     PUBLIC_SLUG_MAX_LENGTH,
     PUBLIC_SLUG_MIN_LENGTH,
@@ -463,6 +468,42 @@ class GiftCollectionService:
         await self.db.refresh(collection)
         
         return collection
+
+    async def activate_for_foveo(
+        self,
+        gift_collection_id: UUID,
+        *,
+        foveo_stream_id: Optional[int] = None,
+    ) -> tuple[GiftCollection, bool]:
+        """
+        Republish a Foveo-linked collection, keeping the same id.
+
+        Returns ``(collection, changed)``. Already-published collections are
+        left unchanged and do not emit another ``collection.active`` event.
+        """
+        collection = await self.get_by_id(gift_collection_id)
+        if not collection:
+            raise NotFoundException(
+                "Gift collection not found. Sync the stream again to create a new collection."
+            )
+        if collection.foveo_stream_id is None:
+            raise ValidationError("This collection is not linked to a Foveo stream")
+        if (
+            foveo_stream_id is not None
+            and collection.foveo_stream_id != foveo_stream_id
+        ):
+            raise ConflictError(
+                "zendora_collection_id does not belong to this foveo_stream_id"
+            )
+        if collection.status == GiftCollectionStatus.PUBLISHED.value:
+            return collection, False
+
+        published = await self.publish(
+            gift_collection_id,
+            collection.family_admin_id,
+            enforce_director_limits=True,
+        )
+        return published, True
 
     async def deactivate(self, gift_collection_id: UUID) -> GiftCollection:
         """Unpublish a gift collection so its public page is no longer available."""

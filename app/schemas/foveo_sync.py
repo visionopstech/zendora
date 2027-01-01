@@ -120,3 +120,16 @@ class FoveoSyncResponse(BaseModel):
     stream_director: Optional[FoveoSyncEntityResult] = None
     family: Optional[FoveoSyncEntityResult] = None
     collection: Optional[FoveoCollectionResult] = None
+
+
+class FoveoActivateCollectionRequest(BaseModel):
+    """Foveo asks Zendora to republish an inactive linked collection."""
+
+    zendora_collection_id: UUID
+    foveo_stream_id: Optional[int] = None
+
+
+class FoveoActivateCollectionResponse(FoveoCollectionResult):
+    """Activate outcome. The collection id is unchanged when it still exists."""
+
+    collection_status: Optional[str] = None

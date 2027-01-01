@@ -8,13 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.exceptions import ValidationError
+from app.core.exceptions import ConflictError, NotFoundException, ValidationError
 from app.schemas.foveo_sync import (
+    FoveoActivateCollectionRequest,
+    FoveoActivateCollectionResponse,
     FoveoEntityStatus,
     FoveoSyncRequest,
     FoveoSyncResponse,
 )
+from app.services.foveo_outbound_service import enqueue_foveo_outbound_delivery
 from app.services.foveo_sync_service import FoveoSyncService
+from app.services.gift_collection_service import GiftCollectionService
 from app.tasks.geocoding_tasks import enrich_foveo_address
 
 router = APIRouter()
@@ -56,6 +60,62 @@ async def sync_foveo(
         await db.commit()
         _enqueue_address_enrichment(payload, result)
         return result
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.message,
+        ) from exc
+
+
+@router.post(
+    "/collections/activate",
+    response_model=FoveoActivateCollectionResponse,
+)
+async def activate_foveo_collection(
+    payload: FoveoActivateCollectionRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_foveo_sync_secret),
+) -> FoveoActivateCollectionResponse:
+    """
+    Republish an inactive Foveo-linked collection, keeping the same id.
+
+    A deleted collection returns 404; Foveo should sync the stream again so
+    Zendora can create a new collection.
+    """
+    service = GiftCollectionService(db)
+    try:
+        collection, changed = await service.activate_for_foveo(
+            payload.zendora_collection_id,
+            foveo_stream_id=payload.foveo_stream_id,
+        )
+        await db.commit()
+        if changed:
+            enqueue_foveo_outbound_delivery()
+        page = (
+            f"{settings.frontend_url.rstrip('/')}/w/{collection.public_slug}"
+            if collection.public_slug
+            else None
+        )
+        return FoveoActivateCollectionResponse(
+            status=(
+                FoveoEntityStatus.UPDATED if changed else FoveoEntityStatus.UNCHANGED
+            ),
+            id=collection.id,
+            public_slug=collection.public_slug,
+            preview_link=page,
+            embed_url=page,
+            collection_status=collection.status,
+        )
+    except NotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.message,
+        ) from exc
+    except ConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=exc.message,
+        ) from exc
     except ValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

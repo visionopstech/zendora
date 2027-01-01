@@ -166,6 +166,71 @@ async def test_delete_records_deleted_before_removing_row(monkeypatch):
     service.db.delete.assert_awaited_once_with(collection)
 
 
+@pytest.mark.asyncio
+async def test_publish_records_active_for_linked_collection(monkeypatch):
+    _configure(monkeypatch)
+    collection = _collection(status=GiftCollectionStatus.DRAFT.value, director_id=None)
+    service = GiftCollectionService(AsyncMock())
+    service.get_by_id = AsyncMock(return_value=collection)
+    service.get_published_by_family_admin = AsyncMock(return_value=None)
+    service.db.flush = AsyncMock()
+    service.db.refresh = AsyncMock()
+    recorded = {}
+
+    async def fake_record(self, linked):
+        recorded["collection"] = linked
+        return SimpleNamespace(event_id=uuid4())
+
+    monkeypatch.setattr(
+        "app.services.gift_collection_service.FoveoOutboundService.record_collection_active",
+        fake_record,
+    )
+
+    result = await service.publish(collection.id, collection.family_admin_id)
+    assert result.status == GiftCollectionStatus.PUBLISHED.value
+    assert recorded["collection"] is collection
+
+
+@pytest.mark.asyncio
+async def test_activate_for_foveo_republishes_same_collection_id(monkeypatch):
+    _configure(monkeypatch)
+    collection = _collection(status=GiftCollectionStatus.DRAFT.value)
+    service = GiftCollectionService(AsyncMock())
+    service.get_by_id = AsyncMock(return_value=collection)
+    recorded = {}
+
+    async def fake_publish(gift_collection_id, family_admin_id, *, enforce_director_limits=True):
+        collection.status = GiftCollectionStatus.PUBLISHED.value
+        recorded["published"] = gift_collection_id
+        return collection
+
+    service.publish = fake_publish
+
+    published, changed = await service.activate_for_foveo(
+        collection.id, foveo_stream_id=123
+    )
+    assert changed is True
+    assert published.id == collection.id
+    assert published.status == GiftCollectionStatus.PUBLISHED.value
+    assert recorded["published"] == collection.id
+
+    again, changed_again = await service.activate_for_foveo(
+        collection.id, foveo_stream_id=123
+    )
+    assert changed_again is False
+    assert again.id == collection.id
+
+
+@pytest.mark.asyncio
+async def test_activate_for_foveo_missing_collection_asks_for_resync():
+    from app.core.exceptions import NotFoundException
+
+    service = GiftCollectionService(AsyncMock())
+    service.get_by_id = AsyncMock(return_value=None)
+    with pytest.raises(NotFoundException, match="Sync the stream again"):
+        await service.activate_for_foveo(uuid4(), foveo_stream_id=123)
+
+
 def test_collection_events_url_joins_base_and_path(monkeypatch):
     _configure(monkeypatch)
     assert (
